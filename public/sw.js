@@ -7,7 +7,7 @@ const pages = () => self.clients.matchAll({ type: 'window', includeUncontrolled:
 self.addEventListener('push', (e) => {
   const { title, t } = e.data.json();
   e.waitUntil((async () => {
-    await self.registration.showNotification(title, { body: 'Tap to accept or decline', tag: t, icon: '/icon-192.png', badge: '/icon-192.png' });
+    await self.registration.showNotification(title, { body: 'Tap to receive', tag: t, icon: '/icon-192.png', badge: '/icon-192.png' });
     for (const page of await pages()) page.postMessage('check');
   })());
 });

@@ -51,6 +51,11 @@
   <div class="grip"><h2 id="install-title"></h2><button class="pill close">Not now</button></div>
   <div class="body">
     <p id="install-text"></p>
+    <ol id="install-home" hidden>
+      <li>Tap <b>Share</b> in Safari.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>WiFi Drop</b> from your Home Screen and tap <b>Turn on alerts</b>.</li>
+    </ol>
     <button id="install-go" class="pill main"></button>
     <div id="install-mac" hidden>
       <ol>
@@ -65,10 +70,10 @@
 <dialog id="add" aria-label="Add an iPhone or Mac">
   <div class="grip"><h2>Add an iPhone or Mac</h2><button class="pill close">Done</button></div>
   <div class="body">
-    <p><b>iPhone or iPad:</b> scan this with the camera.</p>
+    <p><b>iPhone or iPad:</b> scan this with the camera. Files from this device then arrive there without asking, so only scan it on your own devices.</p>
     <div id="add-qr"></div>
     <p><b>Mac:</b> open <b id="add-address"></b> in a browser.</p>
-    <p class="muted">An iPhone is in this list while WiFi Drop is open on its screen. A Mac shows how to stay in it all the time. Both must be on this Wi-Fi, with any VPN off.</p>
+    <p class="muted">Each one shows how to stay in this list. You only do it once. Both must be on this Wi-Fi, with any VPN off.</p>
   </div>
 </dialog>
 
@@ -95,6 +100,11 @@
     <h3>Alerts</h3>
     <p id="alerts-text"></p>
     <button id="alerts" class="pill main" hidden>Turn on alerts</button>
+    <ol id="alerts-home" hidden>
+      <li>Tap <b>Share</b> in Safari.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>WiFi Drop</b> from your Home Screen and turn on alerts here.</li>
+    </ol>
     <div id="mac-setup" hidden>
       <h3>Without a page open</h3>
       <p>This Mac can stay in the list all the time and ask you to accept each file.</p>

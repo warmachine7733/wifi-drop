@@ -9,8 +9,10 @@ const ua = navigator.userAgent;
 const type = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
   : /Mac/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPad' : 'Mac') : /Windows/.test(ua) ? 'Windows PC' : 'Computer';
 const kind = /phone/i.test(type) ? 'phone' : /iPad|tablet/.test(type) ? 'tablet' : 'computer';
+const onApple = /iPhone|iPad/.test(type);
 const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
 const guess = kind === 'computer' && browser ? `${type} (${browser})` : type; // two browsers on one computer are two devices
+const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const extension = (name) => (/\.([^.]{1,5})$/.exec(name)?.[1] ?? 'file').toUpperCase();
 const sizeText = (n) => (n < 1e6 ? Math.ceil(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB');
@@ -303,7 +305,7 @@ function showDevices(list) {
   $('members').replaceChildren(...remembered.map(({ id, name }) => {
     const line = el('li');
     const button = el('button', { className: 'pill', textContent: 'Remove', ariaLabel: `Remove ${name}` });
-    button.onclick = async () => { button.disabled = true; await api('forget', { target: id }).catch(() => {}); refresh(); };
+    button.onclick = async () => { button.disabled = true; saveMe({ trusted: (me.trusted ?? []).filter((t) => t !== id) }); await api('forget', { target: id }).catch(() => {}); refresh(); };
     line.append(el('div', { textContent: name }), button);
     return line;
   }));
@@ -336,7 +338,7 @@ function updateStatus() {
     : !devices.size ? 'Looking for devices on this Wi-Fi…'
     : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
   if ($('status').textContent !== text) $('status').textContent = text;
-  $('nudge').hidden = kind !== 'computer' || alertsOn !== false || !devices.size || deck.files.length > 0 || !!notice;
+  $('nudge').hidden = alertsOn !== false || !devices.size || deck.files.length > 0 || !!notice;
   $('open-add').hidden = offline || deck.files.length > 0;
 }
 function say(text, ms) {
@@ -633,6 +635,12 @@ function onOffer(offer) {
     for (const n of await reg?.getNotifications({ tag: offer.t }) ?? []) n.close();
   };
   wave(home.x, home.y, home.reach * 1.3, { inward: true, duration: 600 });
+  if (me.trusted?.includes(offer.from)) { // its code was scanned on this device
+    offers.set(offer.t, () => {});
+    clear();
+    accept(offer);
+    return;
+  }
   navigator.vibrate?.(200);
   if (document.hidden) document.title = `${offer.name} wants to send files`;
   const more = offer.count > offer.names.length ? ` and ${offer.count - offer.names.length} more` : '';
@@ -712,12 +720,10 @@ function keep(files, from) {
 
 // --- Alerts ---
 const bytes = (base64) => Uint8Array.from(atob(base64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const canAlert = kind === 'computer' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const canAlert = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const worker = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : null;
 const config = api('config').catch(() => ({}));
 navigator.serviceWorker?.addEventListener('message', check);
-// Phones and tablets get no alerts; this ends any that were turned on earlier.
-if (kind !== 'computer') worker?.then((reg) => reg?.pushManager?.getSubscription()).then((sub) => sub?.unsubscribe()).catch(() => {});
 
 /** This device's notification address, if the person allowed alerts. */
 async function subscription() {
@@ -736,9 +742,9 @@ async function subscription() {
 async function register() {
   const { devices: list, alerts } = await api('join', { name: me.name, kind, sub: await subscription() });
   alertsOn = alerts;
+  $('alerts-home').hidden = canAlert || !onApple;
   $('alerts-text').textContent = alerts ? 'On. This device is alerted even when WiFi Drop is closed.'
-    : kind !== 'computer' ? 'None on this device. Files can only arrive while WiFi Drop is open on screen. Locking it or switching apps stops that.'
-    : !canAlert ? 'This browser does not support alerts. Keep the page open to receive files.'
+    : !canAlert ? (onApple ? 'To get alerts, even when locked:' : 'This browser does not support alerts. Keep the page open to receive files.')
     : Notification.permission === 'denied' ? 'Blocked. Allow notifications for WiFi Drop in your settings, then reopen it.'
     : 'Off. Files can only arrive while this page is open.';
   $('alerts').hidden = alerts || !canAlert || Notification.permission === 'denied';
@@ -753,8 +759,12 @@ $('nudge').onclick = () => (canAlert && Notification.permission === 'default' ? 
 
 // --- Staying in the list ---
 /** What this device still needs so that it can be reached while the page is closed. */
-const setupStep = () => (type === 'Mac' ? 'mac' : null);
+const setupStep = () => (onApple && !installed ? 'home'
+  : kind !== 'computer' ? (canAlert && Notification.permission === 'default' ? 'alerts' : null)
+  : type === 'Mac' ? 'mac' : null);
 const INSTALL = {
+  home: { title: `Keep this ${type} in the list`, text: 'This works already while the page is open. To be notified when it is closed or locked, add it to your Home Screen once.' },
+  alerts: { title: 'One last tap', text: `Get a notification when a file is sent to this ${type}, even when it is locked. Nothing else to set up.`, button: 'Turn on alerts' },
   mac: { title: 'Keep this Mac in the list', text: 'Files can then reach you with no page open. Each one asks you to Accept or Decline.', button: 'Copy the setup command' },
 };
 function prepareInstall() {
@@ -763,11 +773,13 @@ function prepareInstall() {
   const { title, text, button } = INSTALL[step];
   $('install-title').textContent = title;
   $('install-text').textContent = text;
+  $('install-home').hidden = step !== 'home';
   $('install-mac').hidden = true;
   $('install-go').hidden = !button;
   $('install-go').textContent = button ?? '';
   $('install-command').textContent = `curl -fsSL ${location.origin}/mac.sh | bash`;
   $('install-go').onclick = async () => {
+    if (step === 'alerts') { $('install').close(); $('alerts').click(); return; }
     $('install-mac').hidden = false;
     try { await navigator.clipboard.writeText($('install-command').textContent); $('install-go').textContent = 'Copied. Now paste it in Terminal'; } catch { $('install-go').textContent = 'Copy the command below'; }
   };
@@ -781,7 +793,7 @@ function offerInstall() {
 }
 function prepareAdd() {
   const qr = qrcode(0, 'M');
-  qr.addData(location.origin);
+  qr.addData(`${location.origin}/#pair=${me.room}${me.id}`);
   qr.make();
   $('add-qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 3 });
   $('add-address').textContent = location.host;
@@ -854,7 +866,7 @@ $('use-code').onsubmit = async (e) => {
 };
 /** Starts over as a new device that remembers nobody. */
 function leaveGroup() {
-  saveMe({ room: newToken(), id: newToken(), secret: newToken() });
+  saveMe({ room: newToken(), id: newToken(), secret: newToken(), trusted: [] });
   location.replace('/');
 }
 $('leave').onclick = async () => {
@@ -919,6 +931,17 @@ tabs.onmessage = () => {
 
 layout();
 fillDeck([]);
+/** Scanning a device's code joins its group and takes its files without asking, as only its owner's screen shows it. */
+const scanned = /^#pair=([0-9a-f]{32})([0-9a-f]{32})$/.exec(location.hash);
+if (scanned) {
+  const [, room, id] = scanned;
+  const code = room + id;
+  if (id !== me.id && localStorage.paired !== code) { // a Home Screen app opens with the same code every time
+    localStorage.paired = code;
+    saveMe({ room, name: me.name || guess, trusted: [...new Set([...me.trusted ?? [], id])] });
+  }
+}
+if (localStorage.paired) document.querySelector('link[rel=manifest]').href = `/api/manifest?pair=${localStorage.paired}`;
 const invited = /^#join=([0-9a-f]{32})$/.exec(location.hash)?.[1];
 addEventListener('hashchange', () => { if (location.hash) location.reload(); });
 if (invited && invited !== me.room) welcome(invited); else start();

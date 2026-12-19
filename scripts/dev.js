@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as webpush from 'web-push';
+import { GET as manifest } from '../api/manifest.js';
 import { createApi } from '../lib/api.js';
 import { memoryRedis } from './memory-redis.js';
 
@@ -29,6 +30,7 @@ http.createServer(async (req, res) => {
       return reply(err.status ?? 500, 'application/json', JSON.stringify({ error: err.message }));
     }
   }
+  if (url.pathname === '/api/manifest') return reply(200, 'application/manifest+json', await manifest({ url: url.href }).text());
   const file = path.join(root, path.normalize(url.pathname === '/' ? 'index.html' : url.pathname));
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return reply(404, 'text/plain', 'Not found');
   return reply(200, types[path.extname(file)] ?? 'application/octet-stream', fs.readFileSync(file));
