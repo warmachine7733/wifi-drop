@@ -193,7 +193,7 @@ function createDevice(info) {
           const unseen = !alerted && !device.info.awake;
           note.textContent = unseen ? 'Not open' : 'Asking…';
           row(`Waiting for ${name} to accept`);
-          say(unseen ? `${name} will see this when WiFi Drop is opened there. Keep this page open.` : `Waiting for ${name} to accept. Keep this page open.`, 10 * 60_000);
+          say(unseen ? `${name} is locked or closed and has no alerts on. Open WiFi Drop there, and keep this page open.` : `Waiting for ${name} to accept. Keep this page open.`, 10 * 60_000);
         },
         connecting() {
           say(`${name} accepted`, 4000);
@@ -755,7 +755,8 @@ $('alerts').onclick = async () => {
   await register().catch(() => {});
   updateStatus();
 };
-$('nudge').onclick = () => (canAlert && Notification.permission === 'default' ? $('alerts') : $('open-setup')).click();
+$('nudge').textContent = kind === 'computer' ? 'Turn on alerts' : 'Make it work when locked';
+$('nudge').onclick = () => (onApple && !installed ? $('open-install') : canAlert && Notification.permission === 'default' ? $('alerts') : $('open-setup')).click();
 
 // --- Staying in the list ---
 /** What this device still needs so that it can be reached while the page is closed. */
@@ -763,7 +764,7 @@ const setupStep = () => (onApple && !installed ? 'home'
   : kind !== 'computer' ? (canAlert && Notification.permission === 'default' ? 'alerts' : null)
   : type === 'Mac' ? 'mac' : null);
 const INSTALL = {
-  home: { title: `Keep this ${type} in the list`, text: 'This works already while the page is open. To be notified when it is closed or locked, add it to your Home Screen once.' },
+  home: { title: 'Not ready for a locked screen yet', text: `Right now, files only reach this ${type} while this page is open. Do this once to be notified when it is locked:` },
   alerts: { title: 'One last tap', text: `Get a notification when a file is sent to this ${type}, even when it is locked. Nothing else to set up.`, button: 'Turn on alerts' },
   mac: { title: 'Keep this Mac in the list', text: 'Files can then reach you with no page open. Each one asks you to Accept or Decline.', button: 'Copy the setup command' },
 };
@@ -787,7 +788,9 @@ function prepareInstall() {
 /** Asks once for each step, when the page opens. */
 function offerInstall() {
   const step = setupStep();
-  if (!step || localStorage['asked-' + step] || pile.length || document.querySelector('dialog[open]')) return;
+  // A phone that scanned a code is meant to be reachable, so it is reminded until that works.
+  const remind = kind !== 'computer' && localStorage.paired;
+  if (!step || (localStorage['asked-' + step] && !remind) || pile.length || document.querySelector('dialog[open]')) return;
   localStorage['asked-' + step] = '1';
   $('open-install').click();
 }
