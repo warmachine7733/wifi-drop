@@ -2,14 +2,14 @@
 
 Send photos and files straight between your devices: https://wifi-drop-ten.vercel.app
 
-Open it on two devices on the same Wi-Fi and they find each other. Pick files and flick them at a device, which chooses Accept or Decline. After the first accepted file, devices remember each other and can be alerted even when locked.
+Open it on two devices on the same Wi-Fi and they find each other. Pick files and flick them at a device, which chooses Accept or Decline. After the first accepted file, devices remember each other, and computers can be alerted while the page is closed.
 
 ## Good to know
 
 - Files go directly between the two browsers (WebRTC) and are never stored on the server. Vercel and Redis only hold the device list, notification addresses and short-lived messages that connect the two devices.
 - Files only travel inside the local network, so both devices must be on the same Wi-Fi. Finding each other and Accept or Decline still need internet. A VPN, or Wi-Fi that isolates its devices, can block transfers.
 - The sender keeps the page open until the transfer finishes. On a phone, save received files before closing the app.
-- On iPhone, alerts only work when WiFi Drop is opened from the Home Screen.
+- Phones and tablets get no alerts. They receive files only while WiFi Drop is open on screen.
 - "Same Wi-Fi" means the same internet address. A VPN or iCloud Private Relay hides a device; add it in Setup with a QR code, link or code instead. Some providers share one address between homes, so a stranger could appear nearby. They can only offer files, which you can decline.
 
 ## A Mac without a page open

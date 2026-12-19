@@ -27,7 +27,7 @@ test('devices in a group see each other, awake or asleep', async () => {
   const { devices } = await phone('join', { name: 'iPhone', kind: 'phone', sub: SUB });
   assert.deepEqual(devices, [{ id: token(1), name: 'PC', kind: 'computer', awake: true, alerts: false, near: false }]);
   await phone('away');
-  assert.deepEqual((await pc('hello')).devices, [{ id: token(2), name: 'iPhone', kind: 'phone', awake: false, alerts: true, near: false }]);
+  assert.deepEqual((await pc('hello')).devices, [{ id: token(2), name: 'iPhone', kind: 'phone', awake: false, alerts: false, near: false }]);
   state.now += 31 * 24 * 3600 * 1000;
   assert.deepEqual((await pc('hello')).devices, [], 'forgotten after a month');
 });
@@ -141,4 +141,15 @@ for (const kind of ['server', 'desktop']) test(`a ${kind} receiver stays listed 
   assert.deepEqual(await pc('send', { to: token(2), message: offer }), { alerted: true });
   state.now += 2 * 60_000;
   assert.deepEqual(await seen(), []);
+});
+
+test('a locked phone or tablet is never alerted', async () => {
+  for (const kind of ['phone', 'tablet']) {
+    const { device } = setup();
+    const [pc, phone] = [device(1), device(2)];
+    await pc('join', { name: 'PC' });
+    assert.equal((await phone('join', { name: 'iPhone', kind, sub: SUB })).alerts, false);
+    await phone('away');
+    assert.deepEqual(await pc('send', { to: token(2), message: offer }), { alerted: false });
+  }
 });
