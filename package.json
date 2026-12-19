@@ -1,0 +1,19 @@
+{
+  "name": "wifi-drop",
+  "version": "1.0.0",
+  "description": "Send photos and files between any devices on the same Wi-Fi",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/cli.js start",
+    "qr": "node src/cli.js qr",
+    "autostart": "node src/cli.js autostart",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "multicast-dns": "^7.2.5",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
