@@ -624,6 +624,7 @@ function onOffer(offer) {
   };
   wave(home.x, home.y, home.reach * 1.3, { inward: true, duration: 600 });
   navigator.vibrate?.(200);
+  if (document.hidden) document.title = `${offer.name} wants to send files`;
   const more = offer.count > offer.names.length ? ` and ${offer.count - offer.names.length} more` : '';
   offers.set(offer.t, dropCard({
     art: offer.count === 1 ? extension(offer.names[0]) : String(offer.count),
@@ -825,22 +826,26 @@ async function enter() {
   updateStatus();
   if (started) return;
   started = true;
-  startPolling({ offer: onOffer, cancel: onCancel });
+  // A computer stays available while its tab is open, even behind other windows. Alerts wake it without polling.
+  startPolling({ offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
   let searching = Date.now();
   let last = Date.now();
   addEventListener('pointerdown', () => { searching = Date.now(); });
   setInterval(() => { // quick while someone is using the page, easy on the server otherwise
-    const pause = Date.now() - searching < 2 * 60_000 ? 4000 : 25_000;
-    if (document.hidden || Date.now() - last < pause) return;
+    const pause = document.hidden ? 55_000 : Date.now() - searching < 2 * 60_000 ? 4000 : 25_000;
+    if ((document.hidden && kind !== 'computer') || Date.now() - last < pause) return;
     last = Date.now();
     refresh();
   }, 1000);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return sayAway();
+    if (document.hidden) { if (kind !== 'computer') sayAway(); return; }
+    document.title = 'WiFi Drop';
     searching = Date.now();
     refresh();
     check();
   });
+  addEventListener('pagehide', sayAway);
+  addEventListener('pageshow', (e) => { if (e.persisted) refresh(); });
 }
 function start() {
   if (!me.room) saveMe({ room: newToken(), name: guess });

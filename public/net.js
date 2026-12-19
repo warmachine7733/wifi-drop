@@ -41,7 +41,7 @@ export function startPolling(callbacks) {
   hooks = callbacks;
   (async () => {
     while (!stopped) {
-      if (me.room && (transfers || asked || !document.hidden)) {
+      if (me.room && (transfers || asked || !document.hidden || hooks.listenHidden())) {
         asked = false;
         let messages = [];
         try { ({ messages } = await api('poll')); } catch { /* offline for a moment; try again */ }
@@ -54,7 +54,7 @@ export function startPolling(callbacks) {
           } catch (err) { console.error(err); }
         }
       }
-      const pause = urgent ? 500 : transfers ? 1500 : Date.now() - lastTouch < 5 * 60_000 ? 3000 : 10_000;
+      const pause = urgent ? 500 : transfers ? 1500 : document.hidden ? 20_000 : Date.now() - lastTouch < 5 * 60_000 ? 3000 : 10_000;
       await new Promise((resolve) => { nudge = resolve; setTimeout(resolve, pause); });
     }
   })();
