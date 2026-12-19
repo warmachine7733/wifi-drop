@@ -28,6 +28,7 @@ export function sayAway() {
 
 // --- Mailbox ---
 const waiting = new Map(); // transfer id -> function that takes the next message about it
+const early = new Map(); // transfer id -> the latest message nobody was waiting for yet
 let hooks = {};
 let transfers = 0; // asking, connecting or moving files
 let urgent = 0; // connecting right now
@@ -45,7 +46,7 @@ export function startPolling(callbacks) {
   (async () => {
     while (!stopped) {
       // Reading the mailbox empties it, so a page that may be shut down at any moment leaves it alone.
-      if (me.room && (document.hidden ? hooks.mayRunHidden && (transfers || asked || hooks.listenHidden()) : true)) {
+      if (me.room && (document.hidden ? hooks.mayRunHidden() && (transfers || asked || hooks.listenHidden()) : true)) {
         asked = false;
         let messages = [];
         try { ({ messages } = await api('poll')); } catch { /* offline for a moment; try again */ }
@@ -54,7 +55,8 @@ export function startPolling(callbacks) {
           try {
             if (m.type === 'offer') hooks.offer(m);
             else if (m.type === 'cancel' && !waiting.has(m.t)) hooks.cancel(m.t);
-            else waiting.get(m.t)?.(m);
+            else if (waiting.has(m.t)) waiting.get(m.t)(m);
+            else early.set(m.t, m);
           } catch (err) { console.error(err); }
         }
       }
@@ -65,6 +67,11 @@ export function startPolling(callbacks) {
 }
 /** The next message about a transfer, or null after `ms`. */
 function nextMessage(t, ms) {
+  if (early.has(t)) {
+    const m = early.get(t);
+    early.delete(t);
+    return Promise.resolve(m);
+  }
   return new Promise((resolve) => {
     const done = (m) => { clearTimeout(timer); if (waiting.get(t) === done) waiting.delete(t); resolve(m); };
     const timer = setTimeout(done, ms, null);
@@ -153,6 +160,7 @@ export function sendFiles(to, files, { resumes, asked, connecting, paused, progr
     } finally {
       removeEventListener('pagehide', leave);
       waiting.delete(t);
+      early.delete(t);
       pc?.close();
     }
   });
@@ -207,6 +215,10 @@ async function stream(pc, channel, files, progress, asks) {
 
 export const decline = (offer) => tell(offer.from, { type: 'deny', t: offer.t });
 
+// iOS freezes a locked page unless it plays audio. A gap between ticks shows that it was frozen.
+let lastTick = Date.now();
+let lastGap = 0;
+setInterval(() => { if (Date.now() - lastTick > 5000) lastGap = Date.now(); lastTick = Date.now(); }, 1000);
 let lastHidden = 0;
 document.addEventListener('visibilitychange', () => { if (document.hidden) lastHidden = Date.now(); });
 const visible = () => new Promise((resolve) => {
@@ -215,11 +227,16 @@ const visible = () => new Promise((resolve) => {
   look();
 });
 
-/** Rejects once the page is back after a real absence: the old connection is not worth waiting for. */
+/** Rejects once the page is back after it was frozen: the old connection is not worth waiting for. */
 function returned() {
+  const began = Date.now();
   let look;
   const promise = new Promise((resolve, reject) => {
-    look = () => { if (!document.hidden && Date.now() - lastHidden > 3000) reject(new Error('the connection was lost')); };
+    look = () => {
+      if (document.hidden || (Date.now() - Math.max(lastTick, began) <= 5000 && lastGap <= Math.max(lastHidden, began))) return;
+      lastTick = Date.now(); // this freeze has been dealt with
+      reject(new Error('the connection was lost'));
+    };
     document.addEventListener('visibilitychange', look);
   });
   promise.catch(() => {});

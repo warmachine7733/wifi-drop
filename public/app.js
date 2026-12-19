@@ -679,25 +679,67 @@ function onCancel(t) {
 async function accept(offer) {
   // If the app is closed before everything has arrived, it starts again when it is opened.
   rememberOffer(offer.t, kind === 'computer' ? null : { ...offer, at: Date.now(), accepted: true });
+  const rest = stayAwake(offer.from && offer.name); // first, while this still counts as the person's tap
   const device = devices.get(offer.from);
   say(`Connecting to ${offer.name}…`, 90_000);
   try {
     const files = await receiveFiles(offer, {
       resumes: kind !== 'computer',
       resuming() { say(`Carrying on with ${offer.name}…`, 90_000); },
-      progress(moved) { say(`Receiving from ${offer.name}. ${kind === 'computer' ? 'Keep this page open' : 'Locking pauses it'}.`, 5000); (device ?? meter.nobody).progress(moved, offer.size, `From ${offer.name}`); },
+      progress(moved) { say(`Receiving from ${offer.name}. ${kind === 'computer' ? 'Keep this page open' : 'Do not close the app'}.`, 5000); (device ?? meter.nobody).progress(moved, offer.size, `From ${offer.name}`); },
     });
     say(`${count(files.length)} from ${offer.name}`, 5000);
-    keep(files, offer.name);
+    if (kind !== 'computer') await shelf('readwrite', (s) => s.put({ t: offer.t, files, from: offer.name, at: Date.now() }, offer.t)).catch((err) => console.warn('Not kept:', err));
+    if (document.hidden && canAlert && Notification.permission === 'granted') (await worker)?.showNotification(`${count(files.length)} from ${offer.name} arrived`, { body: 'Tap to save', tag: offer.t, icon: '/icon-192.png' }).catch(() => {});
+    keep(files, offer.name, offer.t);
   } catch (err) {
     say(`${sentence(err.message)}.`, 12_000);
   } finally {
+    rest();
     rememberOffer(offer.t);
     (device ?? meter.nobody).stopProgress();
   }
 }
 // Someone who has left the group can still finish sending.
 meter.nobody = { progress(...args) { meter.report(meter.nobody, args[2], args[0], args[1]); }, stopProgress() { meter.stop(meter.nobody); } };
+
+// --- Receiving while a phone is locked ---
+/** Plays a sound nobody can hear, as a phone lets a locked page run only while it plays audio. Returns a way to stop. */
+let quietUsers = 0;
+function stayAwake(from) {
+  if (kind === 'computer') return () => {};
+  quietUsers++;
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  $('quiet').play().catch((err) => console.warn('This stops when the phone is locked:', err.message));
+  if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Receiving files', artist: from, album: 'WiFi Drop' });
+  return () => {
+    if (--quietUsers) return;
+    $('quiet').pause();
+    if (navigator.audioSession) navigator.audioSession.type = 'auto';
+  };
+}
+// Audio may only start after a tap. Files that are accepted without one need it unlocked beforehand.
+if (kind !== 'computer') addEventListener('click', () => { if (me.trusted?.length && !quietUsers) $('quiet').play().then(() => { if (!quietUsers) $('quiet').pause(); }).catch(() => {}); }, { once: true });
+
+/** Keeps received files on a phone until they are saved, as iOS may shut down the page while it is locked. */
+const shelf = (mode, work) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('received', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('files');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const step = open.result.transaction('files', mode);
+    const request = work(step.objectStore('files'));
+    step.oncomplete = () => { open.result.close(); resolve(request.result); };
+    step.onabort = step.onerror = () => { open.result.close(); reject(step.error); };
+  };
+});
+const unshelve = (t) => shelf('readwrite', (s) => s.delete(t)).catch(() => {});
+async function restoreShelf() {
+  if (kind === 'computer') return;
+  for (const { t, files, from, at } of await shelf('readonly', (s) => s.getAll()).catch(() => [])) {
+    if (Date.now() - at > 24 * 3600_000) unshelve(t); else keep(files, from, t);
+  }
+}
 
 const canShare = (files) => kind !== 'computer' && !!navigator.canShare?.({ files });
 /** Phones: opens the share sheet, which has "Save Image". Computers: downloads. */
@@ -713,13 +755,13 @@ async function save(files) {
   }
   return true;
 }
-function keep(files, from) {
+function keep(files, from, t) {
   const line = el('li');
   const label = el('div', { textContent: files.length === 1 ? files[0].name : `${files[0].name} and ${files.length - 1} more` });
   const state = el('small', { textContent: `From ${from}` });
   label.append(state);
   const button = el('button', { className: 'pill', textContent: 'Save' });
-  const run = async () => { if (await save(files)) state.textContent = `From ${from} · Saved`; };
+  const run = async () => { if (!await save(files)) return; state.textContent = `From ${from} · Saved`; if (kind !== 'computer') unshelve(t); };
   button.onclick = run;
   line.append(label, button);
   $('received').prepend(line);
@@ -738,7 +780,7 @@ function keep(files, from) {
   dropCard({
     art, title: files.length === 1 ? files[0].name : count(files.length),
     detail: `From ${from} · ${sizeText(files.reduce((n, f) => n + f.size, 0))}`,
-    yes: 'Save', no: 'Not now', onYes: run, onNo() {},
+    yes: 'Save', no: 'Not now', onYes: run, onNo() { unshelve(t); },
   });
 }
 
@@ -916,11 +958,12 @@ async function enter() {
   if (started) return;
   started = true;
   offerInstall();
+  restoreShelf();
   // A computer stays available while its tab is open, even behind other windows. Alerts wake it without polling.
   const kept = Object.values(openOffers());
   localStorage.offers = '{}';
   for (const offer of kept) if (Date.now() - offer.at < 10 * 60_000) onOffer(offer);
-  startPolling({ mayRunHidden: kind === 'computer', offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
+  startPolling({ mayRunHidden: () => kind === 'computer' || !$('quiet').paused, offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
   let searching = Date.now();
   let last = Date.now();
   addEventListener('pointerdown', () => { searching = Date.now(); });

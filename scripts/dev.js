@@ -9,7 +9,7 @@ import { createApi } from '../lib/api.js';
 import { memoryRedis } from './memory-redis.js';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.wav': 'audio/wav', '.webmanifest': 'application/manifest+json' };
 const { headers: rules } = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url)));
 const security = Object.fromEntries(rules[0].headers.map(({ key, value }) => [key, value]));
 const call = createApi({
