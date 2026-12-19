@@ -43,7 +43,8 @@ export function startPolling(callbacks) {
   hooks = callbacks;
   (async () => {
     while (!stopped) {
-      if (me.room && (transfers || asked || !document.hidden || hooks.listenHidden())) {
+      // Reading the mailbox empties it, so a page that may be shut down at any moment leaves it alone.
+      if (me.room && (document.hidden ? hooks.mayRunHidden && (transfers || asked || hooks.listenHidden()) : true)) {
         asked = false;
         let messages = [];
         try { ({ messages } = await api('poll')); } catch { /* offline for a moment; try again */ }

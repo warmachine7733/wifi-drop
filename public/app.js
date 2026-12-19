@@ -631,8 +631,16 @@ addEventListener('keydown', (e) => {
 
 // --- Receive ---
 const offers = new Map(); // transfer id -> takes its card back
+// Unanswered offers outlive the page, so that closing the app does not lose them.
+const openOffers = () => JSON.parse(localStorage.offers ?? '{}');
+function rememberOffer(t, offer) {
+  const all = openOffers();
+  if (offer) all[t] = offer; else delete all[t];
+  localStorage.offers = JSON.stringify(all);
+}
 function onOffer(offer) {
   if (offers.has(offer.t)) return;
+  rememberOffer(offer.t, offer);
   const clear = async () => {
     const reg = await navigator.serviceWorker?.getRegistration();
     for (const n of await reg?.getNotifications({ tag: offer.t }) ?? []) n.close();
@@ -653,14 +661,16 @@ function onOffer(offer) {
     detail: `${offer.names.join(', ')}${more} · ${sizeText(offer.size)}`,
     yes: 'Accept', no: 'Decline',
     onYes: () => { clear(); accept(offer); },
-    onNo: () => { clear(); decline(offer).catch(() => {}); },
+    onNo: () => { clear(); rememberOffer(offer.t); decline(offer).catch(() => {}); },
   }));
 }
 function onCancel(t) {
+  rememberOffer(t);
   offers.get(t)?.();
   offers.delete(t);
 }
 async function accept(offer) {
+  rememberOffer(offer.t);
   const device = devices.get(offer.from);
   say(`Connecting to ${offer.name}…`, 90_000);
   try {
@@ -896,7 +906,10 @@ async function enter() {
   started = true;
   offerInstall();
   // A computer stays available while its tab is open, even behind other windows. Alerts wake it without polling.
-  startPolling({ offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
+  const kept = Object.values(openOffers());
+  localStorage.offers = '{}';
+  for (const offer of kept) if (Date.now() - offer.at < 10 * 60_000) onOffer(offer);
+  startPolling({ mayRunHidden: kind === 'computer', offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
   let searching = Date.now();
   let last = Date.now();
   addEventListener('pointerdown', () => { searching = Date.now(); });
