@@ -61,3 +61,13 @@ Change a computer's name, port or save folder in `.wifi-drop/config.json` in you
 
 `npm test` runs the tests. Code is in `src`, and the web page is `public/index.html`.
 "# wifi-drop" 
+
+## Deploy to the Pi
+
+Make changes on the PC, then commit and push them. On the Pi:
+
+```
+cd /mnt/Storage/projects/wifi-drop && git pull
+```
+
+The Pi's `.git/hooks/post-merge` then updates packages if needed, runs the tests and restarts WiFi Drop. If the tests fail, the running version is left alone. Don't edit files on the Pi, or the pull may be refused.
