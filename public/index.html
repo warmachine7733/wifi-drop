@@ -4,958 +4,102 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WiFi Drop</title>
-<link rel="manifest" href="/manifest.webmanifest">
+<link id="manifest" rel="manifest" href="/api/manifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="WiFi Drop">
 <meta name="theme-color" content="#0a4a38">
-<style>
-  :root {
-    color-scheme: dark;
-    --field: #0a4a38; --deep: #062f24; --raised: #11614a; --line: #2c7d64;
-    --text: #effaf5; --muted: #b3d6c8; --paper: #fbfdfb; --ink: #10261e; --sun: #ffc94d; --on-sun: #2b2000; --bad: #ffb4a6;
-    --spring: cubic-bezier(.25, 1.45, .45, 1);
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  html { -webkit-text-size-adjust: 100%; background: var(--field); }
-  body { margin: 0; height: 100vh; height: 100dvh; overflow: hidden; overscroll-behavior: none; font: 16px/1.4 system-ui, sans-serif; color: var(--text); background: var(--field); }
-  button, input { font: inherit; color: inherit; }
-  button { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  p { margin: 0; }
-  :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
-  .pill { display: inline-block; min-height: 44px; padding: 10px 18px; border-radius: 22px; background: var(--raised); color: var(--text); font-weight: 600; text-decoration: none; transition: transform .25s var(--spring); }
-  .pill:active { transform: scale(.93); }
-  .pill.main { background: var(--sun); color: var(--on-sun); }
-
-  header { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 16px 0; pointer-events: none; }
-  header b { flex: 1; font-size: 18px; letter-spacing: -.01em; }
-  header b { white-space: nowrap; }
-  header .pill { padding: 10px 14px; font-size: 15px; pointer-events: auto; }
-
-  /* The stage is a Wi-Fi symbol: you are the dot, devices sit on the arcs. */
-  #stage { position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  #arcs { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--line); }
-  .wave { position: absolute; left: 0; top: 0; width: 200px; height: 200px; margin: -100px; border: 2px solid var(--sun); border-radius: 50%; pointer-events: none; opacity: 0; }
-
-  .device { position: absolute; left: 0; top: 0; width: 108px; margin: -42px 0 0 -54px; padding: 0; text-align: center; transform-origin: 54px 42px; transition: transform .7s var(--spring), opacity .3s; }
-  .device:focus-visible { outline: 0; }
-  .device:focus-visible .bubble { outline: 3px solid var(--sun); outline-offset: 5px; }
-  .bubble { position: relative; display: grid; place-items: center; width: 84px; height: 84px; margin: 0 auto 8px; border-radius: 50%; background: var(--raised); transition: transform .35s var(--spring), background .2s, color .2s; }
-  .bubble svg { grid-area: 1 / 1; }
-  .glyph { width: 38px; height: 38px; transition: opacity .2s, transform .35s var(--spring); }
-  .ring { width: 84px; height: 84px; transform: rotate(-90deg); fill: none; stroke: var(--sun); stroke-width: 5; opacity: 0; transition: opacity .3s; }
-  .ring circle { stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--progress, 0)); transition: stroke-dashoffset .25s; }
-  .check { width: 44px; height: 44px; fill: none; stroke: var(--on-sun); stroke-width: 3; stroke-linejoin: round; }
-  .check path { stroke-dasharray: 1; stroke-dashoffset: 1; }
-  .device strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
-  .device small { display: block; min-height: 18px; font-size: 13px; color: var(--muted); }
-  .device:active .bubble { transform: scale(.92); }
-  .sending .ring { opacity: 1; }
-  .sent .bubble { background: var(--sun); }
-  .sent .glyph { opacity: 0; transform: scale(.3); }
-  .sent .check path { stroke-dashoffset: 0; transition: stroke-dashoffset .4s .12s ease-out; }
-  .waiting .ring { opacity: 1; animation: breathe 1.4s ease-in-out infinite alternate; }
-  .asleep .bubble { background: none; box-shadow: inset 0 0 0 2px var(--raised); }
-  .asleep .glyph { opacity: .6; }
-  .asleep.waiting .ring { opacity: 0; animation: none; }
-  .failed small { color: var(--bad); }
-  .aiming .device:not(.aim) { opacity: .45; }
-  @media (hover: hover) { .device:hover .bubble { transform: scale(1.08); } }
-  .device.aim .bubble { transform: scale(1.22); background: var(--sun); color: var(--on-sun); }
-
-  #deck { position: absolute; padding: 0; margin: 0; touch-action: none; cursor: grab; }
-  #deck:active { cursor: grabbing; }
-  #deck:focus-visible { outline-offset: 14px; border-radius: 20px; }
-  .card { position: absolute; inset: 0; will-change: transform; }
-  .face { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: 0 10px 26px #02181266; }
-  .face img { width: 100%; height: 100%; min-height: 0; object-fit: cover; pointer-events: none; }
-  .face span { padding: 8px; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
-  .card.blank:not(:first-child) .face { background: #a9d3c2; }
-  .card.blank svg { width: 46%; color: #0a6b4f; }
-  #count { position: absolute; z-index: 9; right: -14px; top: -14px; min-width: 34px; height: 34px; padding: 0 10px; border-radius: 17px; background: var(--sun); color: var(--on-sun); font-weight: 700; line-height: 34px; text-align: center; transition: opacity .15s; }
-  .moving #count { opacity: 0; }
-  #caption { position: absolute; inset: auto 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; min-height: 58px; text-align: center; }
-  #live { font-size: 15px; color: var(--sun); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  #hint { font-size: 14px; }
-  #status { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-  #clear { min-height: 32px; padding: 2px 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  #empty { position: absolute; inset: 24% 24px auto; text-align: center; color: var(--muted); }
-  #empty code { display: block; margin-top: 8px; font: 600 19px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--text); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
-
-  #arrivals { position: fixed; z-index: 5; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 64px; overflow: hidden; background: #04231bf0; animation: fade .25s; }
-  #pile { position: relative; width: min(76vw, 330px); height: min(56vh, 440px); touch-action: none; }
-  .arrival { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 26px; background: var(--paper); color: var(--ink); box-shadow: 0 14px 40px #0006; cursor: grab; will-change: transform; user-select: none; -webkit-user-select: none; }
-  .art { flex: 1; min-height: 0; display: grid; place-items: center; background: #cfe6dc; font-size: 44px; font-weight: 700; color: #0a6b4f; }
-  .art img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
-  .about { padding: 14px 18px 16px; overflow-wrap: anywhere; font-weight: 600; }
-  .about small { display: block; font-weight: 400; font-size: 14px; color: #4c655b; }
-  .stamp { position: absolute; top: 22px; padding: 8px 18px; border-radius: 22px; font-size: 20px; font-weight: 700; opacity: 0; }
-  .stamp.save { left: 20px; background: var(--sun); color: var(--on-sun); }
-  .stamp.later { right: 20px; background: var(--ink); color: var(--text); }
-  .actions { display: flex; gap: 12px; }
-  .actions .pill { min-width: 124px; }
-
-  dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: 620px; max-height: 88vh; margin: 0 auto; padding: 0; border: 0; border-radius: 26px 26px 0 0; background: var(--deep); color: var(--text); overflow: hidden; }
-  dialog[open] { display: flex; flex-direction: column; animation: rise .45s cubic-bezier(.2, 1, .3, 1); }
-  dialog::backdrop { background: #02140fa8; animation: fade .25s; }
-  .grip { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 22px 20px 10px; touch-action: none; position: relative; cursor: grab; }
-  .grip::before { content: ""; position: absolute; top: 9px; left: 50%; width: 42px; height: 5px; margin-left: -21px; border-radius: 3px; background: var(--line); }
-  .grip h2 { margin: 0; font-size: 22px; }
-  .body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px calc(28px + env(safe-area-inset-bottom)); }
-  .body h3 { margin: 26px 0 6px; font-size: 17px; }
-  .muted { color: var(--muted); }
-  #received, #sent { list-style: none; margin: 0; padding: 0; }
-  #sent li { padding: 10px 0; overflow-wrap: anywhere; }
-  #sent small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
-  #sent .done small { color: var(--sun); }
-  #sent .lost small { color: var(--bad); }
-  #sent progress { display: block; width: 100%; height: 6px; margin-top: 6px; accent-color: var(--sun); }
-  #received li { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
-  #received img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 12px; }
-  #received div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  #received small { display: block; color: var(--muted); }
-  .row { display: flex; gap: 8px; margin: 8px 0; }
-  .row input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
-  ol { padding-left: 22px; } ol li { margin: 12px 0; }
-
-  @keyframes breathe { to { opacity: .35; } }
-  @keyframes fade { from { opacity: 0; } }
-  @keyframes rise { from { transform: translateY(100%); } }
-  @media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation: none !important; transition: none !important; } }
-</style>
+<script type="module" src="/app.js"></script>
 </head>
 <body>
 <header>
   <b>WiFi Drop</b>
-  <button id="install" class="pill" hidden>Install</button>
   <button id="open-inbox" class="pill" hidden>Transfers</button>
-  <button id="open-setup" class="pill">Setup</button>
+  <button id="open-add" class="pill" hidden>Add device</button>
+  <button id="open-setup" class="pill" hidden>Setup</button>
 </header>
 
 <main id="stage">
   <svg id="arcs" aria-hidden="true"></svg>
-  <div id="empty" hidden>No other devices yet. On this Wi-Fi, open:<code id="join"></code></div>
   <div id="devices"></div>
-  <button id="deck"></button>
-  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><p id="hint" class="muted" hidden>To add a phone, open this page on it once</p><button id="clear" hidden>Clear</button></div>
+  <button id="deck" hidden></button>
+  <div id="caption" hidden><p id="live" hidden></p><p id="status" role="status"></p><button id="clear" hidden>Clear</button></div>
   <input id="files" type="file" multiple hidden>
 </main>
 
-<section id="arrivals" role="dialog" aria-modal="true" aria-label="File received" hidden>
+<section id="welcome" hidden>
+  <div id="welcome-home" hidden>
+    <h1>Add WiFi Drop to your Home Screen</h1>
+    <p>That lets this device get alerts, even when it is locked.</p>
+    <ol>
+      <li>Tap <b>Share</b> in Safari.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>WiFi Drop</b> from your Home Screen.</li>
+    </ol>
+    <button id="use-here" class="link">Use it in Safari without alerts</button>
+  </div>
+  <form id="welcome-join" hidden>
+    <h1 id="welcome-title"></h1>
+    <p id="welcome-text"></p>
+    <label for="join-name">This device's name</label>
+    <input id="join-name" maxlength="40" autocomplete="off" required>
+    <button class="pill main" id="join"></button>
+    <p class="error" id="join-error" role="alert"></p>
+  </form>
+  <form id="welcome-code" hidden>
+    <label for="join-code">Already using it on another device? Open <b>Add device</b> there and type the code here.</label>
+    <div class="row"><input id="join-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="pill">Use code</button></div>
+    <p class="error" id="code-error" role="alert"></p>
+  </form>
+</section>
+
+<section id="arrivals" role="dialog" aria-modal="true" aria-label="Incoming files" hidden>
   <div id="pile"></div>
-  <div class="actions"><button id="later" class="pill">Not now</button><button id="save" class="pill main">Save</button></div>
+  <div class="actions"><button id="later" class="pill"></button><button id="save" class="pill main"></button></div>
 </section>
 
 <dialog id="inbox" aria-label="Transfers">
   <div class="grip"><h2>Transfers</h2><button class="pill close">Done</button></div>
   <div class="body">
+    <div id="received-section" hidden>
+      <h3>Received</h3>
+      <p class="muted">Save these before you close WiFi Drop.</p>
+      <ul id="received"></ul>
+    </div>
     <div id="sent-section" hidden>
       <h3>Sent</h3>
       <ul id="sent"></ul>
     </div>
-    <div id="received-section" hidden>
-      <h3>Received</h3>
-      <p class="muted">Files stay here for up to a day.</p>
-      <ul id="received"></ul>
-    </div>
+  </div>
+</dialog>
+
+<dialog id="add" aria-label="Add device">
+  <div class="grip"><h2>Add a device</h2><button class="pill close">Done</button></div>
+  <div class="body">
+    <p>Scan this with the other device's camera. It only has to be done once.</p>
+    <div id="qr"></div>
+    <button id="copy-link" class="pill">Copy link</button>
+    <h3>Or type a code</h3>
+    <p>Open <b id="site"></b> on the other device and type <b id="code">…</b></p>
+    <p class="muted">The code works for 10 minutes. Only share these with people you trust: anyone who joins can offer files to your devices.</p>
   </div>
 </dialog>
 
 <dialog id="setup" aria-label="Setup">
   <div class="grip"><h2>Setup</h2><button class="pill close">Done</button></div>
   <div class="body">
-    <div id="naming" hidden>
-      <h3><label for="name">This device's name</label></h3>
-      <div class="row"><input id="name" maxlength="40" autocomplete="off" enterkeyhint="done"></div>
-      <p class="muted">Files sent while this is closed arrive the next time you open it, for up to a day.</p>
-    </div>
-    <div id="install-ios" hidden>
-      <h3>Add to your Home Screen</h3>
-      <p>In Safari, tap Share, then <b>Add to Home Screen</b>.</p>
-    </div>
-    <h3>Send by double-tapping the back of an iPhone</h3>
-    <p>Build this once in the Shortcuts app. Tap <b>+</b> and name it <b>WiFi Drop</b>.</p>
-    <ol>
-      <li>Tap the <b>ⓘ</b> button and turn on <b>Show in Share Sheet</b>. At the top of the shortcut, set <b>If there's no input</b> to <b>Ask For → Photos</b>.</li>
-      <li>Add <b>Get Contents of URL</b> and paste this address:
-        <div class="row"><input id="address" readonly aria-label="Shortcut address"><button id="copy" class="pill">Copy</button></div>
-        <span class="muted" id="check"></span></li>
-      <li>Add <b>Get Dictionary from Input</b>. It should use <b>Contents of URL</b>.</li>
-      <li>Add <b>Choose from List</b>. It should use <b>Dictionary</b>.</li>
-      <li>Add <b>Repeat with Each</b>. Set its list to <b>Shortcut Input</b>.</li>
-      <li>Inside the repeat, add another <b>Get Contents of URL</b>. Set its URL to the variable <b>Chosen Item</b>. Open its options and set <b>Method: POST</b> and <b>Request Body: Form</b>. Add a <b>File</b> field with the key <b>file</b> and the value <b>Repeat Item</b>.</li>
-      <li>After <b>End Repeat</b>, add <b>Show Notification</b> with the variable <b>Repeat Results</b>.</li>
-    </ol>
-    <p><b>Gesture:</b> go to Settings → Accessibility → Touch → Back Tap → Double Tap and choose WiFi Drop. Then tap the back of the phone twice, pick photos and pick a device.</p>
-    <p><b>From Photos:</b> select photos, tap Share, then WiFi Drop.</p>
+    <h3><label for="name">This device's name</label></h3>
+    <div class="row"><input id="name" maxlength="40" autocomplete="off" enterkeyhint="done"></div>
+    <h3>Alerts</h3>
+    <p id="alerts-text"></p>
+    <button id="alerts" class="pill main" hidden>Turn on alerts</button>
+    <h3>Devices in this group</h3>
+    <ul id="members"></ul>
+    <button id="leave" class="pill">Leave this group</button>
   </div>
 </dialog>
-
-<script>
-const $ = (id) => document.getElementById(id);
-const el = (tag, props) => Object.assign(document.createElement(tag), props);
-const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-
-// crypto.randomUUID needs HTTPS
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-const me = localStorage.id ||= newId();
-const ua = navigator.userAgent;
-const guess = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
-  : /Mac/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPad' : 'Mac browser') : /Windows/.test(ua) ? 'Windows browser' : 'Linux browser';
-const onHost = ['localhost', '127.0.0.1'].includes(location.hostname);
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const isImage = (name) => /\.(jpe?g|png|gif|webp|heic|heif|avif)$/i.test(name);
-const extension = (name) => (/\.([^.]{1,5})$/.exec(name)?.[1] ?? 'file').toUpperCase();
-const sizeText = (n) => (n < 1e6 ? Math.ceil(n / 1e3) + ' KB' : (n / 1e6).toFixed(1) + ' MB');
-const count = (n) => (n === 1 ? '1 file' : n + ' files');
-
-const icon = (paths) => `<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const PHONE = icon('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>');
-const TABLET = icon('<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>');
-const COMPUTER = icon('<rect x="4" y="4.5" width="16" height="11" rx="2"/><path d="M2 19h20"/>');
-const iconFor = (name, url) => (!url.includes('?to=') || /browser|mac|windows|linux/i.test(name) ? COMPUTER : /ipad|tab/i.test(name) ? TABLET : PHONE);
-
-// --- Motion ---
-function animate(node, frames, options) {
-  if (!calm.matches) return node.animate(frames, { easing: 'cubic-bezier(.2, .8, .3, 1)', ...options });
-}
-/** A ring that spreads from a point, or closes in on it. */
-function wave(x, y, size, { inward = false, delay = 0, duration = 900 } = {}) {
-  if (calm.matches) return;
-  const node = el('div', { className: 'wave' });
-  $('stage').insertBefore(node, $('devices'));
-  const at = `translate(${x}px, ${y}px)`;
-  const frames = [{ transform: `${at} scale(.2)`, opacity: .9 }, { transform: `${at} scale(${size / 100})`, opacity: 0 }];
-  if (inward) frames.reverse();
-  animate(node, frames, { duration, delay }).onfinish = () => node.remove();
-}
-/** Follows a pointer and reports its speed (px/s) on release, so motion carries on from the finger. */
-function track(node, { start, move, end }) {
-  let id = null;
-  let origin;
-  let samples;
-  const speed = () => {
-    const last = samples.at(-1);
-    const first = samples.find((s) => last.t - s.t < 90);
-    const dt = (last.t - first.t) / 1000;
-    if (dt < .008 || performance.now() - last.t > 90) return [0, 0];
-    return [(last.x - first.x) / dt, (last.y - first.y) / dt];
-  };
-  node.addEventListener('pointerdown', (e) => {
-    if (id !== null || e.button || start?.(e) === false) return;
-    id = e.pointerId;
-    origin = [e.clientX, e.clientY];
-    samples = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
-  });
-  node.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== id) return;
-    samples.push({ x: e.clientX, y: e.clientY, t: performance.now() });
-    if (samples.length > 20) samples.shift();
-    const [dx, dy] = [e.clientX - origin[0], e.clientY - origin[1]];
-    // Capturing only after movement lets taps reach buttons inside.
-    if (!node.hasPointerCapture(id) && Math.hypot(dx, dy) > 6) node.setPointerCapture(id);
-    move(dx, dy);
-  });
-  const finish = (e) => {
-    if (e.pointerId !== id) return;
-    id = null;
-    const cancelled = e.type !== 'pointerup';
-    const [vx, vy] = cancelled ? [0, 0] : speed();
-    end(e.clientX - origin[0], e.clientY - origin[1], vx, vy, cancelled);
-  };
-  node.addEventListener('pointerup', finish);
-  node.addEventListener('pointercancel', finish);
-}
-
-// --- Stage layout ---
-const devices = new Map(); // upload URL -> device, kept between refreshes so progress survives
-const home = { x: 0, y: 0, reach: 0 };
-
-function layout() {
-  const { clientWidth: w, clientHeight: h } = $('stage');
-  const cardHeight = clamp(h * .22, 96, 200);
-  const cardWidth = cardHeight * .8;
-  home.x = w / 2;
-  home.y = h - 112 - cardHeight / 2;
-  home.reach = Math.max(home.y - 132, 120);
-  Object.assign($('deck').style, {
-    width: cardWidth + 'px', height: cardHeight + 'px', left: home.x - cardWidth / 2 + 'px', top: home.y - cardHeight / 2 + 'px',
-  });
-
-  const all = [...devices.values()];
-  const closest = cardHeight / 2 + 76;
-  const arcFor = (part) => {
-    const r = Math.max(home.reach * part, closest);
-    const widest = Math.min(Math.asin(clamp((w / 2 - 62) / r, 0, 1)), 1);
-    return { r, widest, room: Math.floor((2 * widest * r) / 112) + 1 };
-  };
-  const plans = [[.78], [.54, 1], [.42, .71, 1]].map((parts) => parts.map(arcFor));
-  const arcs = plans.find((p) => p.reduce((n, a) => n + a.room, 0) >= all.length) ?? plans.at(-1);
-  let next = 0;
-  arcs.forEach(({ r, widest, room }, i) => {
-    const left = all.length - next;
-    const here = i === arcs.length - 1 ? left : Math.min(room, Math.ceil(left / (arcs.length - i)));
-    const gap = here > 1 ? Math.min((2 * widest) / (here - 1), 190 / r) : 0;
-    for (let n = 0; n < here; n++) {
-      const angle = (n - (here - 1) / 2) * gap;
-      all[next++].moveTo(home.x + Math.sin(angle) * r, home.y - Math.cos(angle) * r);
-    }
-  });
-
-  $('arcs').innerHTML = [.28, .54, .78, 1, 1.26, 1.54]
-    .map((part, i) => `<circle cx="${home.x}" cy="${home.y}" r="${home.reach * part}" stroke-width="${2.5 - i * .3}" opacity="${.9 - i * .13}"/>`).join('');
-  const wedge = `conic-gradient(from -70deg at ${home.x}px ${home.y}px, transparent, #000 25deg, #000 115deg, transparent 140deg)`;
-  $('arcs').style.webkitMaskImage = $('arcs').style.maskImage = wedge;
-}
-addEventListener('resize', layout);
-
-// --- Devices ---
-function createDevice(name, url) {
-  const node = el('button', { className: 'device' });
-  node.innerHTML = `<div class="bubble">${iconFor(name, url)}<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle pathLength="1" cx="42" cy="42" r="39"/></svg></div><strong></strong><small></small>`;
-  const [bubble, title, note] = node.children;
-  node.style.transform = `translate(${home.x}px, ${home.y}px) scale(0)`;
-  node.style.opacity = 0;
-
-  const device = { node, x: 0, y: 0, busy: false, unsent: [] };
-  const queue = [];
-  let resetTimer;
-  device.moveTo = (x, y) => {
-    Object.assign(device, { x, y });
-    node.offsetWidth; // a new device starts at the deck and springs out to its place
-    node.style.transform = `translate(${x}px, ${y}px)`;
-    node.style.opacity = '';
-  };
-  const idle = () => (device.asleep ? 'Asleep' : '');
-  device.setAsleep = (asleep) => {
-    if (device.asleep === asleep) return;
-    device.asleep = asleep;
-    node.classList.toggle('asleep', asleep);
-    if (node.classList.contains('waiting')) note.textContent = waitingNote();
-    else if (['', 'Asleep'].includes(note.textContent)) note.textContent = idle();
-  };
-  const waitingNote = () => (device.asleep ? `${count(device.batch.length)} waiting` : 'Waiting…');
-  device.rename = (text) => { if (title.textContent !== text) title.textContent = text; };
-  device.catch = () => {
-    animate(bubble, [1.22, .82, 1.12, 1].map((s) => ({ transform: `scale(${s})` })), { duration: 520 });
-    wave(device.x, device.y, 110, { duration: 650 });
-  };
-  device.send = async (files) => {
-    queue.push(...files.map((file) => logSent(file, title.textContent)));
-    if (device.busy || !queue.length) return;
-    device.busy = true;
-    device.unsent = [];
-    clearTimeout(resetTimer);
-    node.classList.remove('failed', 'sent', 'waiting');
-    node.classList.add('sending');
-    const batch = [];
-    let finished = 0; // bytes
-    let done = 0;
-    let reason;
-    while (queue.length) {
-      const item = queue.shift();
-      const show = (part) => {
-        const files = done + 1 + queue.length;
-        const total = finished + item.size + queue.reduce((n, i) => n + i.size, 0);
-        const moved = finished + item.size * part;
-        node.style.setProperty('--progress', moved / total);
-        note.textContent = (files > 1 ? `${done + 1} of ${files} · ` : '') + Math.floor((moved / total) * 100) + '%';
-        item.update('sending', part);
-        meter.report(device, title.textContent, moved, total);
-      };
-      show(0);
-      const { error, token } = await upload(item.file, url, show);
-      if (error) {
-        device.unsent.push(item.file);
-        reason = error;
-        item.update('failed', error);
-      } else {
-        batch.push(item);
-        // A computer answers once the file is saved. A phone still has to pick it up.
-        item.update(url.includes('?to=') ? 'waiting' : 'received');
-        if (token) follow(item, url, token);
-      }
-      finished += item.size;
-      done++;
-      if (!queue.length) await device.landing; // a fast transfer can finish before the cards arrive
-    }
-    device.busy = false;
-    device.batch = batch;
-    meter.stop(device);
-    node.classList.remove('sending');
-    if (device.unsent.length) {
-      node.classList.add('failed');
-      note.textContent = 'Tap to retry';
-      say(`${count(device.unsent.length)} not sent: ${reason}`, 8000);
-      animate(bubble, [0, -9, 9, -6, 6, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420 });
-    } else {
-      node.classList.add('waiting');
-      note.textContent = waitingNote();
-      if (device.asleep) say(`${title.textContent} gets it when WiFi Drop is opened there`, 8000);
-      device.settle();
-    }
-  };
-  /** Celebrates once everything in the last batch has really reached the device. */
-  device.settle = () => {
-    if (device.busy || !node.classList.contains('waiting') || device.batch.some((i) => i.state === 'waiting')) return;
-    node.classList.remove('waiting');
-    if (device.batch.some((i) => i.state === 'lost')) { note.textContent = 'Not picked up'; return; }
-    node.classList.add('sent');
-    note.textContent = device.batch.length === 1 ? 'Received' : `${device.batch.length} received`;
-    say(`${title.textContent} received ${device.batch.length === 1 ? device.batch[0].file.name : count(device.batch.length)}`, 5000);
-    navigator.vibrate?.(30);
-    wave(device.x, device.y, 150);
-    animate(bubble, [.8, 1.18, 1].map((s) => ({ transform: `scale(${s})` })), { duration: 500 });
-    resetTimer = setTimeout(() => { node.classList.remove('sent'); note.textContent = idle(); }, 5000);
-  };
-  node.onclick = () => {
-    if (deck.files.length) throwTo(device);
-    else if (device.unsent.length) device.send(device.unsent);
-    else pick(device);
-  };
-  return device;
-}
-
-/** Adds a file to the Sent list and keeps its line up to date. */
-function logSent(file, to) {
-  const row = el('li', { textContent: file.name });
-  const text = el('small', { textContent: `Next in line for ${to}` });
-  const bar = el('progress', { max: 1, value: 0, hidden: true, ariaLabel: `Sending ${file.name}` });
-  row.append(text, bar);
-  $('sent').prepend(row);
-  $('sent-section').hidden = $('open-inbox').hidden = false;
-  const item = { file, size: Math.max(file.size, 1), state: 'queued' };
-  item.update = (state, detail) => {
-    item.state = state;
-    text.textContent = {
-      sending: () => `Sending to ${to} · ${Math.floor(detail * 100)}%`,
-      waiting: () => `Waiting for ${to} to pick it up`,
-      received: () => `Received by ${to}`,
-      saved: () => `Saved on ${to}`,
-      lost: () => `${to} did not pick it up`,
-      failed: () => `Not sent to ${to}: ${detail}`,
-    }[state]();
-    bar.hidden = state !== 'sending';
-    if (state === 'sending') bar.value = detail;
-    row.className = { received: 'done', saved: 'done', lost: 'lost', failed: 'lost' }[state] ?? '';
-  };
-  return item;
-}
-
-/** The line above the status: how far, how fast and how long. */
-const meter = {
-  active: new Map(), // device -> { name, moved, total }
-  samples: [],
-  moved: 0,
-  report(device, name, moved, total) {
-    this.moved += Math.max(moved - (this.active.get(device)?.moved ?? 0), 0);
-    this.active.set(device, { name, moved, total });
-    const now = performance.now();
-    this.samples.push([now, this.moved]);
-    while (now - this.samples[0][0] > 3000) this.samples.shift();
-    if (now - (this.drawn ?? 0) < 200) return;
-    this.drawn = now;
-    const all = [...this.active.values()];
-    const sum = (key) => all.reduce((n, a) => n + a[key], 0);
-    const [since, before] = this.samples[0];
-    const speed = now - since > 400 ? (this.moved - before) / ((now - since) / 1000) : 0;
-    const parts = [`Sending to ${all.length === 1 ? name : all.length + ' devices'}`, `${Math.floor((sum('moved') / sum('total')) * 100)}%`];
-    if (speed) {
-      const seconds = Math.ceil((sum('total') - sum('moved')) / speed);
-      parts.push(`${(speed / 1e6).toFixed(1)} MB/s`, seconds < 60 ? `${seconds} s left` : `${Math.ceil(seconds / 60)} min left`);
-    }
-    $('live').textContent = parts.join(' · ');
-    $('live').hidden = false;
-  },
-  stop(device) {
-    this.active.delete(device);
-    if (this.active.size) return;
-    this.samples = [];
-    this.drawn = 0;
-    $('live').hidden = true;
-  },
-};
-
-// Files for phones wait on a computer, so ask it until each one has been saved.
-const following = new Map(); // token -> { item, origin }
-function follow(item, url, token) {
-  following.set(token, { item, origin: new URL(url).origin });
-  if (following.size === 1) setTimeout(checkReceipts, 300);
-}
-async function checkReceipts() {
-  const byOrigin = Map.groupBy ? Map.groupBy(following, ([, f]) => f.origin) : new Map([...following].map(([, f]) => [f.origin, [...following].filter(([, g]) => g.origin === f.origin)]));
-  for (const [origin, entries] of byOrigin) {
-    for (let i = 0; i < entries.length; i += 100) {
-      const part = entries.slice(i, i + 100);
-      let states;
-      try {
-        const res = await fetch(`${origin}/api/status?tokens=${part.map(([token]) => token).join(',')}`);
-        if (!res.ok) continue;
-        states = await res.json();
-      } catch { continue; } // that computer is unreachable for now; ask again later
-      for (const [token, { item }] of part) {
-        const state = states[token] ?? (item.state === 'waiting' ? 'lost' : item.state); // expired
-        if (state !== item.state) item.update(state);
-        if (state === 'saved' || !states[token]) following.delete(token);
-      }
-    }
-  }
-  for (const device of devices.values()) device.settle();
-  if (following.size) setTimeout(checkReceipts, 1500);
-}
-
-/** Resolves to { error } if the file was not sent, or else { token } when it waits for a phone. */
-function upload(file, url, onProgress) {
-  return new Promise((done) => {
-    const xhr = new XMLHttpRequest();
-    const form = new FormData();
-    form.append('file', file);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    xhr.onload = () => done(xhr.status === 200 ? { token: xhr.getResponseHeader('X-File-Tokens') } : { error: xhr.responseText.replace(/^FAILED: /, '') });
-    xhr.onerror = () => done({ error: 'the connection was lost' });
-    xhr.open('POST', url);
-    xhr.send(form);
-  });
-}
-
-let offline = false;
-async function refresh() {
-  try {
-    const res = await fetch('/api/targets?me=' + me);
-    if (!res.ok) throw new Error();
-    const list = await res.json();
-    const current = new Set(list.map(({ url }) => url));
-    let changed = false;
-    for (const [url, device] of devices) {
-      if (current.has(url) || device.busy) continue;
-      devices.delete(url);
-      changed = true;
-      device.node.style.transform += ' scale(0)';
-      device.node.style.opacity = 0;
-      setTimeout(() => device.node.remove(), 400);
-    }
-    for (const { name, url, asleep } of list) {
-      if (!devices.has(url)) {
-        devices.set(url, createDevice(name, url));
-        $('devices').append(devices.get(url).node);
-        changed = true;
-      }
-      devices.get(url).rename(name);
-      devices.get(url).setAsleep(asleep);
-    }
-    if (changed) layout();
-    $('empty').hidden = devices.size > 0;
-    if (!devices.size && !document.hidden) for (const delay of [0, 350]) wave(home.x, home.y, home.reach * 1.2, { duration: 1800, delay });
-    offline = false;
-    // Browsers can give up on the connection while the computer restarts.
-    if (!$('naming').hidden && source.readyState === EventSource.CLOSED) listen();
-  } catch {
-    offline = true;
-  }
-  updateStatus();
-  setTimeout(refresh, 2000);
-}
-$('join').textContent = onHost ? `http://wifidrop.local:${location.port}` : location.origin;
-
-let notice = '';
-let noticeTimer;
-function updateStatus() {
-  const text = notice || (offline ? 'Lost connection. Retrying…'
-    : !devices.size ? 'Looking for devices…'
-    : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
-  if ($('status').textContent !== text) $('status').textContent = text;
-  const phones = [...devices.keys()].some((url) => url.includes('?to='));
-  $('hint').hidden = phones || !devices.size || deck.files.length > 0 || /iPhone|iPad|Android/.test(guess);
-}
-function say(text, ms) {
-  notice = text;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { notice = ''; updateStatus(); }, ms);
-  updateStatus();
-}
-
-// --- The deck: the chosen files, as cards you throw ---
-const FAN = [[0, 0, -3], [15, -3, 7], [-17, 1, -11], [24, 4, 14]]; // x, y, degrees
-const FOLLOW = [0, 30, 19, 13]; // lower cards trail behind the finger
-const deck = { files: [], cards: [], x: 0, y: 0, vx: 0, vy: 0, mode: 'rest', spread: 1, target: null };
-let frame = 0;
-let lastTime = 0;
-
-function fillDeck(files) {
-  deck.target?.land();
-  for (const card of deck.cards) if (card.preview) URL.revokeObjectURL(card.preview);
-  Object.assign(deck, { files, x: 0, y: 0, vx: 0, vy: 0, mode: 'rest', target: null, spread: 1 });
-  $('stage').classList.remove('moving');
-  deck.cards = (files.length ? files.slice(0, 4) : [null, null, null]).map((file, i) => {
-    const node = el('div', { className: file ? 'card' : 'card blank' });
-    const face = el('div', { className: 'face' });
-    node.style.zIndex = 5 - i;
-    const card = { node, face, x: 0, y: 0 };
-    if (!file) face.innerHTML = i ? '' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-    else if (file.type.startsWith('image/')) {
-      card.preview = URL.createObjectURL(file);
-      const image = el('img', { src: card.preview, alt: '' });
-      image.onerror = () => face.replaceChildren(el('span', { textContent: extension(file.name) }));
-      face.append(image);
-    } else face.append(el('span', { textContent: extension(file.name) }));
-    node.append(face);
-    return card;
-  });
-  $('deck').replaceChildren(...deck.cards.map((c) => c.node));
-  if (files.length) $('deck').append(el('div', { id: 'count', textContent: files.length }));
-  $('deck').setAttribute('aria-label', files.length ? `${count(files.length)} ready. Choose a device, or add more` : 'Choose photos or files');
-  $('clear').hidden = !files.length;
-  deck.cards.forEach(({ face }, i) => animate(face, files.length
-    ? [{ transform: `translate(${i % 2 ? 120 : -120}px, 300px) rotate(${i % 2 ? 40 : -40}deg)` }, { transform: 'none' }]
-    : [{ transform: 'scale(.4)', opacity: 0 }, { transform: 'none', opacity: 1 }],
-  { duration: 620, delay: (deck.cards.length - 1 - i) * 70, easing: 'cubic-bezier(.2, 1.25, .4, 1)', fill: 'backwards' }));
-  draw(0);
-  updateStatus();
-}
-
-function draw(dt) {
-  const { target } = deck;
-  const open = deck.mode === 'drag' ? .45 : deck.mode === 'throw' ? 0 : 1;
-  deck.spread += (open - deck.spread) * (1 - Math.exp(-dt * 14));
-  const tilt = clamp(deck.vx * .018, -16, 16);
-  deck.cards.forEach((card, i) => {
-    const follow = i ? 1 - Math.exp(-dt * FOLLOW[i]) : 1;
-    card.x += (deck.x - card.x) * follow;
-    card.y += (deck.y - card.y) * follow;
-    let scale = deck.mode === 'drag' ? 1.04 : 1;
-    if (target) {
-      const left = Math.hypot(target.dx - card.x, target.dy - card.y);
-      scale = clamp(.12 + (left / target.distance) * 1.1, .12, 1);
-      card.landed ||= left < 24;
-      card.node.style.opacity = card.landed ? 0 : 1;
-    }
-    const [x, y, turn] = FAN[i];
-    card.node.style.transform = `translate(${card.x + x * deck.spread}px, ${card.y + y * deck.spread}px) rotate(${turn * deck.spread + tilt}deg) scale(${scale})`;
-  });
-}
-
-function tick(now) {
-  frame = 0;
-  if (deck.mode === 'rest') return;
-  const dt = clamp((now - lastTime) / 1000, 0, .032);
-  lastTime = now;
-  if (deck.mode === 'drag') deck.vx *= Math.exp(-dt * 8); // tilt settles when the finger stops
-  else {
-    const [toX, toY] = deck.target ? [deck.target.dx, deck.target.dy] : [0, 0];
-    const [stiffness, damping] = deck.target ? [150, 23] : [260, 19];
-    for (let i = 0; i < 4; i++) { // small steps keep the spring stable on slow frames
-      const h = dt / 4;
-      deck.vx += ((toX - deck.x) * stiffness - deck.vx * damping) * h;
-      deck.vy += ((toY - deck.y) * stiffness - deck.vy * damping) * h;
-      deck.x += deck.vx * h;
-      deck.y += deck.vy * h;
-    }
-  }
-  draw(dt);
-
-  if (deck.mode === 'throw') {
-    const { target } = deck;
-    if (!target.caught && deck.cards[0].landed) { target.caught = true; target.device.catch(); target.land(); }
-    if (deck.cards.every((c) => c.landed) || now - target.since > 1300) return fillDeck([]);
-  }
-  if (deck.mode === 'spring' && Math.hypot(deck.x, deck.y) < .3 && Math.hypot(deck.vx, deck.vy) < 4
-    && deck.cards.every((c) => Math.hypot(c.x, c.y) < .5) && deck.spread > .99) {
-    deck.mode = 'rest';
-    $('stage').classList.remove('moving');
-    return;
-  }
-  frame = requestAnimationFrame(tick);
-}
-function run() {
-  if (frame) return;
-  lastTime = performance.now();
-  frame = requestAnimationFrame(tick);
-}
-
-/** The device a movement points at: the one under the card, or else the closest by angle. */
-function aimedAt(dx, dy) {
-  const all = [...devices.values()];
-  const under = all.find((d) => Math.hypot(d.x - home.x - deck.x, d.y - home.y - deck.y) < 70);
-  if (under || Math.hypot(dx, dy) < 24) return under;
-  let best;
-  let smallest = all.length === 1 ? 1.2 : .6; // radians
-  for (const d of all) {
-    const [x, y] = [d.x - home.x, d.y - home.y];
-    const angle = Math.abs(Math.atan2(dx * y - dy * x, dx * x + dy * y));
-    // Devices can line up on different arcs; a hair's difference goes to the nearer one.
-    if (angle < smallest - .02) { smallest = angle; best = d; }
-  }
-  return best;
-}
-function highlight(device) {
-  for (const d of devices.values()) d.node.classList.toggle('aim', d === device);
-  $('stage').classList.toggle('aiming', !!device);
-}
-
-function throwTo(device) {
-  if (deck.mode === 'throw' || !deck.files.length) return;
-  highlight(null);
-  let land;
-  if (!calm.matches) device.landing = new Promise((resolve) => {
-    land = resolve;
-    setTimeout(resolve, 1500); // animations pause while the page is in the background
-  });
-  device.send(deck.files); // starts now; the animation never holds up the transfer
-  if (calm.matches) return fillDeck([]);
-  const dx = device.x - home.x;
-  const dy = device.y - home.y;
-  deck.target = { device, land, dx, dy, distance: Math.max(Math.hypot(dx - deck.x, dy - deck.y), 1), since: performance.now() };
-  deck.mode = 'throw';
-  $('clear').hidden = true;
-  $('stage').classList.add('moving');
-  for (const delay of [0, 130]) wave(home.x, home.y, home.reach * 1.3, { delay });
-  run();
-}
-
-let dragged = false;
-track($('deck'), {
-  start() {
-    if (deck.mode === 'throw') return false;
-    dragged = false;
-    deck.grab = [deck.x, deck.y];
-  },
-  move(dx, dy) {
-    if (!dragged && Math.hypot(dx, dy) < 6) return;
-    dragged = true;
-    const now = performance.now();
-    const x = deck.grab[0] + dx;
-    const y = deck.grab[1] + dy;
-    if (deck.mode === 'drag') {
-      const vx = clamp((x - deck.x) / Math.max(now - deck.moved, 4) * 1000, -1500, 1500);
-      deck.vx += (vx - deck.vx) * .25;
-    }
-    Object.assign(deck, { x, y, moved: now, mode: 'drag' });
-    $('stage').classList.add('moving');
-    highlight(aimedAt(x, y));
-    run();
-  },
-  end(dx, dy, vx, vy, cancelled) {
-    if (!dragged) return;
-    const flicked = Math.hypot(vx, vy) > 350;
-    const device = cancelled ? null : flicked ? aimedAt(vx, vy) : aimedAt(deck.x, deck.y);
-    const near = device && Math.hypot(device.x - home.x - deck.x, device.y - home.y - deck.y) < 70;
-    const hit = device && (flicked || near || Math.hypot(deck.x, deck.y) > home.reach * .4);
-    highlight(null);
-    Object.assign(deck, { vx, vy, mode: 'spring' });
-    if (hit && deck.files.length) return throwTo(device);
-    run();
-    if (hit) pick(device);
-  },
-});
-$('deck').ondragstart = (e) => e.preventDefault();
-$('deck').onclick = (e) => {
-  if (dragged && e.detail) return; // the end of a drag, not a tap
-  if (deck.mode !== 'throw') pick(null);
-};
-$('clear').onclick = () => fillDeck([]);
-
-let pickedFor = null;
-function pick(device) { pickedFor = device; $('files').click(); }
-function choose(files, device) {
-  if (!files.length) return;
-  fillDeck([...(deck.mode === 'throw' ? [] : deck.files), ...files]);
-  // Chosen from a device: show the cards landing, then send them on their way.
-  if (device) setTimeout(() => throwTo(device), calm.matches ? 0 : 750);
-}
-$('files').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; choose(files, pickedFor); };
-
-const deviceAt = (node) => [...devices.values()].find((d) => d.node.contains(node));
-addEventListener('dragover', (e) => { e.preventDefault(); highlight(deviceAt(e.target)); });
-addEventListener('drop', (e) => { e.preventDefault(); highlight(null); choose([...e.dataTransfer.files], deviceAt(e.target)); });
-
-// --- Arrivals: swipe right to save, left to leave for later ---
-const pile = []; // the first is on top
-let returnFocus;
-
-function arrive(file) {
-  const node = el('article', { className: 'arrival' });
-  const art = el('div', { className: 'art', textContent: isImage(file.name) ? '' : extension(file.name) });
-  if (isImage(file.name)) {
-    const image = el('img', { src: file.href, alt: file.name, draggable: false });
-    image.onerror = () => { art.textContent = extension(file.name); }; // format this browser can't show
-    art.append(image);
-  }
-  const about = el('div', { className: 'about', textContent: file.name });
-  about.append(el('small', { textContent: sizeText(file.size) }));
-  const save = el('div', { className: 'stamp save', textContent: 'Save' });
-  const later = el('div', { className: 'stamp later', textContent: 'Not now' });
-  node.append(art, about, save, later);
-
-  const item = { node, gone: false };
-  const place = (x, y) => {
-    node.style.transform = `translate(${x}px, ${y}px) rotate(${x * .055}deg)`;
-    save.style.opacity = clamp((x - 20) / 90, 0, 1);
-    later.style.opacity = clamp((-x - 20) / 90, 0, 1);
-  };
-  item.leave = (saving, x = 0, y = 0, speed = 0) => {
-    if (item.gone) return;
-    item.gone = true;
-    if (saving) el('a', { href: file.href + '?save', download: file.name }).click();
-    pile.splice(pile.indexOf(item), 1);
-    node.style.transition = 'none';
-    node.style.zIndex = 99;
-    place(x, y);
-    (saving ? save : later).style.opacity = 1;
-    const side = saving ? 1 : -1;
-    const out = innerWidth / 2 + 300;
-    const motion = animate(node, [{ transform: node.style.transform }, { transform: `translate(${side * out}px, ${y * 1.6}px) rotate(${side * 28}deg)` }],
-      { duration: clamp((out / Math.max(Math.abs(speed), 1)) * 1000, 220, 420), easing: 'cubic-bezier(.3, .5, .6, 1)', fill: 'forwards' });
-    const finish = () => { node.remove(); closeArrivals(); };
-    if (motion) motion.onfinish = finish; else finish();
-    stack();
-  };
-  track(node, {
-    start() { if (item.gone || pile[0] !== item) return false; node.style.transition = 'none'; },
-    move: (dx, dy) => place(dx, dy * .5),
-    end(dx, dy, vx) {
-      const side = Math.abs(vx) > 450 ? Math.sign(vx) : Math.abs(dx) > 110 ? Math.sign(dx) : 0;
-      if (side && side === Math.sign(dx)) return item.leave(side > 0, dx, dy * .5, vx);
-      place(0, 0);
-      stack();
-    },
-  });
-  pile.push(item);
-  if ($('arrivals').hidden) {
-    returnFocus = document.activeElement;
-    $('arrivals').hidden = false;
-    $('save').focus({ preventScroll: true });
-  }
-  $('pile').append(node);
-  stack();
-  animate(node, [{ transform: 'translateY(-110vh) rotate(-14deg)' }, { transform: node.style.transform }], { duration: 750, easing: 'cubic-bezier(.2, 1.15, .35, 1)' });
-}
-function stack() {
-  pile.forEach(({ node }, i) => {
-    const depth = Math.min(i, 3);
-    node.style.transition = 'transform .45s var(--spring), opacity .3s';
-    node.style.transform = `translateY(${depth * 30}px) scale(${1 - depth * .055})`;
-    node.style.opacity = i > 2 ? 0 : 1;
-    node.style.zIndex = 50 - depth;
-  });
-}
-function closeArrivals() {
-  if (pile.length) return;
-  $('arrivals').hidden = true;
-  returnFocus?.focus?.({ preventScroll: true });
-}
-$('save').onclick = () => pile[0]?.leave(true);
-$('later').onclick = () => pile[0]?.leave(false);
-addEventListener('keydown', (e) => {
-  if ($('arrivals').hidden) return;
-  if (e.key === 'ArrowRight') pile[0]?.leave(true);
-  if (e.key === 'ArrowLeft' || e.key === 'Escape') pile[0]?.leave(false);
-  if (e.key === 'Tab') { e.preventDefault(); $(document.activeElement === $('save') ? 'later' : 'save').focus(); }
-});
-
-// --- Receive ---
-// Waiting files are listed again after a reload; each card only drops in once.
-const announced = JSON.parse(localStorage.announced || '[]');
-const shown = new Set();
-let unseen = 0;
-let source;
-function listen() {
-  source?.close();
-  source = new EventSource(`/api/receive?id=${me}&name=${encodeURIComponent($('name').value)}${/iPhone|iPad|Android/.test(guess) ? '&phone' : ''}`);
-  // A 204 means this computer runs WiFi Drop itself, so the page need not receive.
-  source.onopen = () => { $('naming').hidden = false; };
-  source.addEventListener('file', (e) => {
-    const { token, name, size } = JSON.parse(e.data);
-    fetch(`/api/files/${token}/received`, { method: 'POST' }).catch(() => {}); // tells the sender
-    if (shown.has(token)) return;
-    shown.add(token);
-    const file = { name, size, href: '/api/files/' + token };
-    const row = el('li');
-    if (isImage(name)) {
-      const image = el('img', { loading: 'lazy', src: file.href, alt: '' });
-      image.onerror = () => image.remove();
-      row.append(image);
-    }
-    const label = el('div', { textContent: name });
-    label.append(el('small', { textContent: sizeText(size) }));
-    row.append(label, el('a', { className: 'pill', href: file.href + '?save', download: name, textContent: 'Save' }));
-    $('received').prepend(row);
-    $('received-section').hidden = $('open-inbox').hidden = false;
-    if (announced.includes(token)) return;
-    announced.push(token);
-    localStorage.announced = JSON.stringify(announced.slice(-200));
-    navigator.vibrate?.(200);
-    if (document.hidden) document.title = `(${++unseen}) WiFi Drop`; // system notifications need HTTPS
-    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-    wave(home.x, home.y, home.reach * 1.3, { inward: true, duration: 600 });
-    arrive(file);
-  });
-}
-$('name').value = localStorage.name || guess;
-$('name').onchange = () => { localStorage.name = $('name').value = $('name').value.trim() || guess; listen(); };
-$('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
-// Phones freeze hidden pages, and the old connection can look open when it is dead.
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
-  unseen = 0;
-  document.title = 'WiFi Drop';
-  if (!$('naming').hidden) listen();
-});
-
-// --- Sheets: swipe down to close ---
-for (const name of ['inbox', 'setup']) {
-  const sheet = $(name);
-  $('open-' + name).onclick = () => { sheet.style.transform = ''; sheet.showModal(); };
-  const close = (from = 0) => {
-    const motion = animate(sheet, [{ transform: `translateY(${from}px)` }, { transform: 'translateY(100%)' }], { duration: 260, easing: 'cubic-bezier(.4, 0, .8, .6)' });
-    if (motion) motion.onfinish = () => sheet.close(); else sheet.close();
-  };
-  sheet.querySelector('.close').onclick = () => close();
-  sheet.onclick = (e) => { if (e.target === sheet) close(); };
-  track(sheet.querySelector('.grip'), {
-    move: (dx, dy) => { sheet.style.transform = `translateY(${Math.max(dy, 0)}px)`; },
-    end(dx, dy, vx, vy) {
-      if (vy > 500 || dy > sheet.clientHeight * .4) return close(dy);
-      animate(sheet, [{ transform: sheet.style.transform || 'none' }, { transform: 'none' }], { duration: 300 });
-      sheet.style.transform = '';
-    },
-  });
-}
-
-// --- Install and iPhone setup ---
-let installPrompt;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
-addEventListener('appinstalled', () => { $('install').hidden = true; });
-$('install').onclick = () => { $('install').hidden = true; installPrompt.prompt(); };
-$('install-ios').hidden = !/iPhone|iPad/.test(guess) || navigator.standalone === true;
-$('copy').onclick = () => {
-  $('address').select();
-  document.execCommand('copy'); // navigator.clipboard needs HTTPS
-  $('copy').textContent = 'Copied';
-  setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
-};
-// Prefer the shared name; use this computer's address if the network blocks it.
-async function chooseAddress() {
-  const shared = `http://wifidrop.local:${location.port}/api/devices`;
-  $('address').value = shared;
-  try {
-    const abort = new AbortController();
-    setTimeout(() => abort.abort(), 8000);
-    if (!(await fetch(shared, { signal: abort.signal })).ok) throw new Error();
-    $('check').textContent = 'Checked: this address works from this device.';
-  } catch {
-    $('address').value = location.origin + '/api/devices';
-    $('check').textContent = 'wifidrop.local did not respond here, so this is the computer\'s current IP address. Reserve that IP in your router, or it may change.';
-  }
-}
-
-layout();
-fillDeck([]);
-refresh();
-listen();
-chooseAddress();
-</script>
 </body>
 </html>
