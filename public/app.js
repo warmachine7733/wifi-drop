@@ -306,7 +306,10 @@ function showDevices(list) {
     const line = el('li');
     const button = el('button', { className: 'pill', textContent: 'Remove', ariaLabel: `Remove ${name}` });
     button.onclick = async () => { button.disabled = true; saveMe({ trusted: (me.trusted ?? []).filter((t) => t !== id) }); await api('forget', { target: id }).catch(() => {}); refresh(); };
-    line.append(el('div', { textContent: name }), button);
+    const trusted = !!me.trusted?.includes(id);
+    const trust = el('button', { className: 'pill', textContent: trusted ? 'Ask first' : 'Always accept', ariaLabel: `${trusted ? 'Ask before taking' : 'Always accept'} files from ${name}` });
+    trust.onclick = () => { saveMe({ trusted: trusted ? me.trusted.filter((t) => t !== id) : [...me.trusted ?? [], id] }); refresh(); };
+    line.append(el('div', { textContent: name }), trust, button);
     return line;
   }));
 }
@@ -944,7 +947,6 @@ if (scanned) {
     saveMe({ room, name: me.name || guess, trusted: [...new Set([...me.trusted ?? [], id])] });
   }
 }
-if (localStorage.paired) document.querySelector('link[rel=manifest]').href = `/api/manifest?pair=${localStorage.paired}`;
 const invited = /^#join=([0-9a-f]{32})$/.exec(location.hash)?.[1];
 addEventListener('hashchange', () => { if (location.hash) location.reload(); });
 if (invited && invited !== me.room) welcome(invited); else start();

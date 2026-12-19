@@ -142,3 +142,15 @@ for (const kind of ['server', 'desktop']) test(`a ${kind} receiver stays listed 
   state.now += 2 * 60_000;
   assert.deepEqual(await seen(), []);
 });
+
+test('a sleeping phone is listed as the copy that can be alerted, even if the other was used later', async () => {
+  const { device, state } = setup();
+  const pc = device(1);
+  await pc('join', { name: 'PC' });
+  await device(2)('join', { name: 'iPhone', kind: 'phone', sub: SUB });
+  await device(2)('away');
+  state.now += 60_000;
+  await device(3)('join', { name: 'iPhone', kind: 'phone' });
+  await device(3)('away');
+  assert.deepEqual((await pc('hello')).devices.map((d) => [d.id, d.awake, d.alerts]), [[token(2), false, true]]);
+});
