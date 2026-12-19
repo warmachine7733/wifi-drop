@@ -154,3 +154,15 @@ test('a sleeping phone is listed as the copy that can be alerted, even if the ot
   await device(3)('away');
   assert.deepEqual((await pc('hello')).devices.map((d) => [d.id, d.awake, d.alerts]), [[token(2), false, true]]);
 });
+
+test('a phone that was added to the Home Screen again is listed once, and other names stay', async () => {
+  const { device, state } = setup();
+  const pc = device(1);
+  await pc('join', { name: 'PC' });
+  for (const [n, name] of [[2, 'iPhone'], [4, 'Other iPhone'], [3, 'iPhone']]) {
+    await device(n)('join', { name, kind: 'phone', sub: SUB });
+    await device(n)('away');
+    state.now += 60_000;
+  }
+  assert.deepEqual((await pc('hello')).devices.map((d) => d.id).sort(), [token(3), token(4)]);
+});
