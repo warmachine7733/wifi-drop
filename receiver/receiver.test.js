@@ -7,7 +7,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receiver-'));
 process.env.WIFI_DROP_FOLDER = dir;
 process.env.WIFI_DROP_STATE = path.join(dir, 'state.json');
-const { safeName, place, isLocal } = await import('./index.js');
+const { safeName, place, isLocal, directOnly } = await import('./index.js');
 test.after(() => fs.rmSync(dir, { recursive: true }));
 
 test('names cannot leave the folder or hide', () => {
@@ -28,4 +28,10 @@ test('only addresses on the same network are local', () => {
   const own = Object.values(os.networkInterfaces()).flat().find((i) => !i.internal && i.family === 'IPv4');
   if (own) assert.ok(isLocal(own.address) && isLocal(`::ffff:${own.address}`));
   for (const far of ['8.8.8.8', '2001:4860:4860::8888', '127.0.0.1', '', 'x.local']) assert.equal(isLocal(far), false, far);
+});
+
+test('internet addresses of the sender are not used', () => {
+  const host = 'a=candidate:1 1 udp 2113937151 x.local 5000 typ host generation 0';
+  const sdp = ['v=0', host, 'a=candidate:2 1 udp 1677729535 203.0.113.5 5000 typ srflx raddr 0.0.0.0 rport 0', 'a=mid:0', ''].join('\r\n');
+  assert.equal(directOnly(sdp), ['v=0', host, 'a=mid:0', ''].join('\r\n'));
 });

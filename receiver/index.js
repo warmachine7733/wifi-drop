@@ -123,6 +123,9 @@ export function isLocal(address) {
   return net.isIP(plain) > 0 && own.check(plain, net.isIP(plain) === 6 ? 'ipv6' : 'ipv4');
 }
 
+/** Leaves out the sender's internet addresses, or a connection could go out to the router and back. */
+export const directOnly = (sdp) => sdp.split(/\r?\n/).filter((line) => !/^a=candidate:.* typ (srflx|relay)/.test(line)).join('\r\n');
+
 export function safeName(name) {
   const base = String(name).split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f<>:"|?*]/g, '_').replace(/^\.+/, '').trim();
   const ext = path.extname(base).slice(0, 20);
@@ -205,7 +208,7 @@ function receive(offer) {
       const reply = await answer;
       waiting.delete(offer.t);
       if (reply?.type !== 'answer') throw new Error('the sender closed the page');
-      pc.setRemoteDescription(reply.sdp.sdp, reply.sdp.type);
+      pc.setRemoteDescription(directOnly(reply.sdp.sdp), reply.sdp.type);
     })().catch(reject);
   });
   return done.finally(() => {
