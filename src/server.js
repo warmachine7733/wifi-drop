@@ -15,25 +15,36 @@ const assets = new Map([
 ]);
 
 /**
- * Maps device name to upload URL: the shape the iOS "Choose from List" action
- * displays. `exceptId` leaves out the device that is asking.
+ * Everything files can be sent to, as { name, url, asleep } with unique names.
+ * `exceptId` and `exceptAddress` leave out the page or computer that is asking.
  */
-export function deviceMenu(self, peers, exceptId) {
+export function deviceList(self, peers, exceptId, exceptAddress) {
   const computers = [self, ...[...peers].sort((a, b) => a.name.localeCompare(b.name))];
-  const entries = computers.map((c) => [c.name, `http://${c.address}:${c.port}/api/upload`]);
+  const isAsking = (device) => device.address !== undefined && device.address === exceptAddress;
+  const found = computers.filter((c) => !isAsking(c)).map((c) => ({ name: c.name, url: `http://${c.address}:${c.port}/api/upload`, asleep: false }));
+  // A phone may be known to several computers. Use the one it is on now, or was on last.
+  const phones = new Map();
   for (const c of computers) {
     for (const b of c.browsers) {
-      if (b.id !== exceptId) entries.push([b.name, `http://${c.address}:${c.port}/api/upload?to=${b.id}`]);
+      if (b.id === exceptId || isAsking(b)) continue;
+      const key = b.address ? `${b.address} ${b.name}` : b.id;
+      const rank = [b.online === false ? 0 : 1, b.seen ?? 0];
+      const other = phones.get(key)?.rank;
+      if (other && (other[0] - rank[0] || other[1] - rank[1]) >= 0) continue;
+      phones.set(key, { name: b.name, url: `http://${c.address}:${c.port}/api/upload?to=${b.id}`, asleep: b.online === false, rank });
     }
   }
-  const menu = new Map();
-  for (const [name, url] of entries) {
+  const taken = new Set();
+  return [...found, ...phones.values()].map(({ name, url, asleep }) => {
     let label = name;
-    for (let n = 2; menu.has(label); n++) label = `${name} (${n})`;
-    menu.set(label, url);
-  }
-  return Object.fromEntries(menu);
+    for (let n = 2; taken.has(label); n++) label = `${name} (${n})`;
+    taken.add(label);
+    return { name: label, url, asleep };
+  });
 }
+
+/** Device name to upload URL: the shape the iOS "Choose from List" action displays. */
+export const deviceMenu = (...args) => Object.fromEntries(deviceList(...args).map(({ name, url }) => [name, url]));
 
 async function receive(req, dir) {
   const saves = [];
@@ -90,9 +101,10 @@ export function createServer(config, getPeers, browsers, log = console.log, noti
     const found = req.method === 'GET' && assets.get(url.pathname);
     if (found) return reply(200, found.body, found.type);
 
-    if (req.method === 'GET' && url.pathname === '/api/devices') {
+    if (req.method === 'GET' && ['/api/devices', '/api/targets'].includes(url.pathname)) {
       const self = { name: config.name, port: config.port, address: local, browsers: browsers.list() };
-      return reply(200, JSON.stringify(deviceMenu(self, getPeers(), query.get('me'))), 'application/json');
+      const find = url.pathname === '/api/targets' ? deviceList : deviceMenu; // pages use targets, shortcuts use devices
+      return reply(200, JSON.stringify(find(self, getPeers(), query.get('me'), query.has('me') ? remote : undefined)), 'application/json');
     }
 
     if (req.method === 'GET' && url.pathname === '/api/receive') {
@@ -102,7 +114,8 @@ export function createServer(config, getPeers, browsers, log = console.log, noti
       if (remote === local || getPeers().some((p) => p.address === remote)) return reply(204, '');
       res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream' });
       res.write('retry: 2000\n\n');
-      return browsers.connect(id, cleanName(query.get('name')), res);
+      const phone = query.has('phone') || /iPhone|iPad|Android/.test(req.headers['user-agent']);
+      return browsers.connect(id, cleanName(query.get('name')), res, { address: remote, phone });
     }
 
     // Lets the sender follow files that are waiting for a phone.

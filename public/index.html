@@ -58,6 +58,9 @@
   .sent .glyph { opacity: 0; transform: scale(.3); }
   .sent .check path { stroke-dashoffset: 0; transition: stroke-dashoffset .4s .12s ease-out; }
   .waiting .ring { opacity: 1; animation: breathe 1.4s ease-in-out infinite alternate; }
+  .asleep .bubble { background: none; box-shadow: inset 0 0 0 2px var(--raised); }
+  .asleep .glyph { opacity: .6; }
+  .asleep.waiting .ring { opacity: 0; animation: none; }
   .failed small { color: var(--bad); }
   .aiming .device:not(.aim) { opacity: .45; }
   @media (hover: hover) { .device:hover .bubble { transform: scale(1.08); } }
@@ -76,6 +79,7 @@
   .moving #count { opacity: 0; }
   #caption { position: absolute; inset: auto 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; min-height: 58px; text-align: center; }
   #live { font-size: 15px; color: var(--sun); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #hint { font-size: 14px; }
   #status { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   #clear { min-height: 32px; padding: 2px 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   #empty { position: absolute; inset: 24% 24px auto; text-align: center; color: var(--muted); }
@@ -136,7 +140,7 @@
   <div id="empty" hidden>No other devices yet. On this Wi-Fi, open:<code id="join"></code></div>
   <div id="devices"></div>
   <button id="deck"></button>
-  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><button id="clear" hidden>Clear</button></div>
+  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><p id="hint" class="muted" hidden>To add a phone, open this page on it once</p><button id="clear" hidden>Clear</button></div>
   <input id="files" type="file" multiple hidden>
 </main>
 
@@ -154,7 +158,7 @@
     </div>
     <div id="received-section" hidden>
       <h3>Received</h3>
-      <p class="muted">Files stay here for up to an hour.</p>
+      <p class="muted">Files stay here for up to a day.</p>
       <ul id="received"></ul>
     </div>
   </div>
@@ -166,7 +170,7 @@
     <div id="naming" hidden>
       <h3><label for="name">This device's name</label></h3>
       <div class="row"><input id="name" maxlength="40" autocomplete="off" enterkeyhint="done"></div>
-      <p class="muted">Keep the page open to receive files.</p>
+      <p class="muted">Files sent while this is closed arrive the next time you open it, for up to a day.</p>
     </div>
     <div id="install-ios" hidden>
       <h3>Add to your Home Screen</h3>
@@ -201,7 +205,6 @@ const me = localStorage.id ||= newId();
 const ua = navigator.userAgent;
 const guess = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
   : /Mac/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPad' : 'Mac browser') : /Windows/.test(ua) ? 'Windows browser' : 'Linux browser';
-// On the computer itself there is no point offering to send to that same computer.
 const onHost = ['localhost', '127.0.0.1'].includes(location.hostname);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const isImage = (name) => /\.(jpe?g|png|gif|webp|heic|heif|avif)$/i.test(name);
@@ -326,6 +329,15 @@ function createDevice(name, url) {
     node.style.transform = `translate(${x}px, ${y}px)`;
     node.style.opacity = '';
   };
+  const idle = () => (device.asleep ? 'Asleep' : '');
+  device.setAsleep = (asleep) => {
+    if (device.asleep === asleep) return;
+    device.asleep = asleep;
+    node.classList.toggle('asleep', asleep);
+    if (node.classList.contains('waiting')) note.textContent = waitingNote();
+    else if (['', 'Asleep'].includes(note.textContent)) note.textContent = idle();
+  };
+  const waitingNote = () => (device.asleep ? `${count(device.batch.length)} waiting` : 'Waiting…');
   device.rename = (text) => { if (title.textContent !== text) title.textContent = text; };
   device.catch = () => {
     animate(bubble, [1.22, .82, 1.12, 1].map((s) => ({ transform: `scale(${s})` })), { duration: 520 });
@@ -381,7 +393,8 @@ function createDevice(name, url) {
       animate(bubble, [0, -9, 9, -6, 6, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420 });
     } else {
       node.classList.add('waiting');
-      note.textContent = 'Waiting…';
+      note.textContent = waitingNote();
+      if (device.asleep) say(`${title.textContent} gets it when WiFi Drop is opened there`, 8000);
       device.settle();
     }
   };
@@ -396,7 +409,7 @@ function createDevice(name, url) {
     navigator.vibrate?.(30);
     wave(device.x, device.y, 150);
     animate(bubble, [.8, 1.18, 1].map((s) => ({ transform: `scale(${s})` })), { duration: 500 });
-    resetTimer = setTimeout(() => { node.classList.remove('sent'); note.textContent = ''; }, 5000);
+    resetTimer = setTimeout(() => { node.classList.remove('sent'); note.textContent = idle(); }, 5000);
   };
   node.onclick = () => {
     if (deck.files.length) throwTo(device);
@@ -511,11 +524,10 @@ function upload(file, url, onProgress) {
 let offline = false;
 async function refresh() {
   try {
-    const res = await fetch('/api/devices?me=' + me);
+    const res = await fetch('/api/targets?me=' + me);
     if (!res.ok) throw new Error();
-    const menu = Object.entries(await res.json())
-      .filter(([, url]) => !(onHost && new URL(url).hostname === '127.0.0.1' && !url.includes('?to=')));
-    const current = new Set(menu.map(([, url]) => url));
+    const list = await res.json();
+    const current = new Set(list.map(({ url }) => url));
     let changed = false;
     for (const [url, device] of devices) {
       if (current.has(url) || device.busy) continue;
@@ -525,18 +537,21 @@ async function refresh() {
       device.node.style.opacity = 0;
       setTimeout(() => device.node.remove(), 400);
     }
-    for (const [name, url] of menu) {
+    for (const { name, url, asleep } of list) {
       if (!devices.has(url)) {
         devices.set(url, createDevice(name, url));
         $('devices').append(devices.get(url).node);
         changed = true;
       }
       devices.get(url).rename(name);
+      devices.get(url).setAsleep(asleep);
     }
     if (changed) layout();
     $('empty').hidden = devices.size > 0;
     if (!devices.size && !document.hidden) for (const delay of [0, 350]) wave(home.x, home.y, home.reach * 1.2, { duration: 1800, delay });
     offline = false;
+    // Browsers can give up on the connection while the computer restarts.
+    if (!$('naming').hidden && source.readyState === EventSource.CLOSED) listen();
   } catch {
     offline = true;
   }
@@ -552,6 +567,8 @@ function updateStatus() {
     : !devices.size ? 'Looking for devices…'
     : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
   if ($('status').textContent !== text) $('status').textContent = text;
+  const phones = [...devices.keys()].some((url) => url.includes('?to='));
+  $('hint').hidden = phones || !devices.size || deck.files.length > 0 || /iPhone|iPad|Android/.test(guess);
 }
 function say(text, ms) {
   notice = text;
@@ -846,7 +863,7 @@ let unseen = 0;
 let source;
 function listen() {
   source?.close();
-  source = new EventSource(`/api/receive?id=${me}&name=${encodeURIComponent($('name').value)}`);
+  source = new EventSource(`/api/receive?id=${me}&name=${encodeURIComponent($('name').value)}${/iPhone|iPad|Android/.test(guess) ? '&phone' : ''}`);
   // A 204 means this computer runs WiFi Drop itself, so the page need not receive.
   source.onopen = () => { $('naming').hidden = false; };
   source.addEventListener('file', (e) => {
@@ -879,12 +896,12 @@ function listen() {
 $('name').value = localStorage.name || guess;
 $('name').onchange = () => { localStorage.name = $('name').value = $('name').value.trim() || guess; listen(); };
 $('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
-// Phones suspend background pages; reconnect as soon as this one is visible again.
+// Phones freeze hidden pages, and the old connection can look open when it is dead.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   unseen = 0;
   document.title = 'WiFi Drop';
-  if (!$('naming').hidden && source.readyState !== EventSource.OPEN) listen();
+  if (!$('naming').hidden) listen();
 });
 
 // --- Sheets: swipe down to close ---

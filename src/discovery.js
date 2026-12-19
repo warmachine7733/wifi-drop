@@ -1,4 +1,5 @@
 import dgram from 'node:dgram';
+import net from 'node:net';
 import makeMdns from 'multicast-dns';
 import { lanInterfaces, addressFacing } from './net.js';
 
@@ -23,7 +24,13 @@ export function decodeAnnouncement(buffer) {
     if (m.app !== 'wifi-drop' || !isId(m.id) || !Number.isInteger(m.port) || m.port < 1 || m.port > 65535) return null;
     const browsers = (Array.isArray(m.browsers) ? m.browsers : [])
       .filter((b) => isId(b?.id)).slice(0, MAX_BROWSERS)
-      .map((b) => ({ id: b.id, name: cleanName(b.name) }));
+      .map((b) => ({
+        id: b.id,
+        name: cleanName(b.name),
+        address: net.isIPv4(b.address) ? b.address : undefined,
+        online: b.online !== false,
+        seen: Number.isFinite(b.seen) ? b.seen : 0,
+      }));
     return { id: m.id, name: cleanName(m.name), port: m.port, browsers };
   } catch {
     return null;

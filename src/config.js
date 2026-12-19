@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const home = () => process.env.WIFIDROP_HOME || path.join(os.homedir(), '.wifi-drop');
+export const home = () => process.env.WIFIDROP_HOME || path.join(os.homedir(), '.wifi-drop');
 
 /** Loads the config, creating it on first run. Edit the file to change the name or folder. */
 export function loadConfig() {

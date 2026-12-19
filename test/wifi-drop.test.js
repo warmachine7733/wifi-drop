@@ -8,8 +8,8 @@ import http from 'node:http';
 import { safeName } from '../src/storage.js';
 import { lanInterfaces, addressFacing, isLocalHostname } from '../src/net.js';
 import { encodeAnnouncement, decodeAnnouncement } from '../src/discovery.js';
-import { createServer, deviceMenu } from '../src/server.js';
-import { createBrowsers, emptySpool } from '../src/browsers.js';
+import { createServer, deviceMenu, deviceList } from '../src/server.js';
+import { createBrowsers } from '../src/browsers.js';
 import { createNotifier } from '../src/notify.js';
 
 async function setup(t) {
@@ -18,7 +18,8 @@ async function setup(t) {
   fs.mkdirSync(saveDir);
   const notified = [];
   const config = { name: 'test-pc', port: 0, saveDir };
-  const browsers = createBrowsers(emptySpool(path.join(root, 'spool')));
+  const browsers = createBrowsers(path.join(root, 'spool'));
+  browsers.restore();
   const server = createServer(config, () => [], browsers, () => {}, (names) => notified.push(...names));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   config.port = server.address().port;
@@ -66,7 +67,9 @@ test('network helpers', () => {
 test('announcements round-trip and junk is ignored', () => {
   const self = { id: 'computer-1', name: 'pc', port: 8765 };
   const decoded = decodeAnnouncement(encodeAnnouncement(self, [{ id: 'browser-1', name: 'iPhone' }]));
-  assert.deepEqual(decoded, { ...self, browsers: [{ id: 'browser-1', name: 'iPhone' }] });
+  assert.deepEqual(decoded, { ...self, browsers: [{ id: 'browser-1', name: 'iPhone', address: undefined, online: true, seen: 0 }] });
+  const hostile = decodeAnnouncement(encodeAnnouncement(self, [{ id: 'browser-1', name: 'x', address: 'evil.com', online: false, seen: 'now' }]));
+  assert.deepEqual(hostile.browsers, [{ id: 'browser-1', name: 'x', address: undefined, online: false, seen: 0 }]);
   for (const junk of ['junk', 'null', '{}', '{"app":"wifi-drop","id":"computer-1","port":"80@evil.com"}']) {
     assert.equal(decodeAnnouncement(Buffer.from(junk)), null);
   }
@@ -80,6 +83,15 @@ test('menu lists computers and phones, keeps same names apart, and skips the ask
     'pc (2)': 'http://2.2.2.2:1/api/upload',
     iPhone: 'http://2.2.2.2:1/api/upload?to=phone',
   });
+});
+
+test('a page is not offered the computer it is open on, but the iPhone shortcut sees all', async (t) => {
+  const { base } = await setup(t);
+  assert.deepEqual(await (await fetch(`${base}/api/devices?me=page-1234`)).json(), {});
+  assert.deepEqual(Object.keys(await (await fetch(`${base}/api/devices`)).json()), ['test-pc']);
+  const self = { name: 'pi', address: '1.1.1.1', port: 1, browsers: [] };
+  const peer = { name: 'pc', address: '2.2.2.2', port: 1, browsers: [{ id: 'phone', name: 'iPhone' }] };
+  assert.deepEqual(Object.keys(deviceMenu(self, [peer], 'page-1234', '2.2.2.2')), ['pi', 'iPhone']);
 });
 
 test('lists devices, then uploads to the listed URL without overwriting', async (t) => {
@@ -175,6 +187,47 @@ test('files reach a phone page, including after it reconnects', async (t) => {
 
   const gone = await fetch(`${base}/api/upload?to=not-here`, { method: 'POST', body: form(['a', 'x']) });
   assert.equal(gone.status, 404);
+});
+
+const fakePage = () => {
+  const page = { text: '', write(s) { this.text += s; }, end() {}, on(event, fn) { if (event === 'close') this.close = fn; } };
+  return page;
+};
+
+test('a sleeping phone stays listed, and its files survive a restart', async (t) => {
+  const { base, browsers } = await setup(t);
+  const phone = { address: '192.168.1.9', phone: true };
+  const page = fakePage();
+  browsers.connect('phone-123', 'iPhone', page, phone);
+  const laptop = fakePage();
+  browsers.connect('laptop-12', 'Mac browser', laptop, { address: '192.168.1.8' });
+  page.close();
+  laptop.close();
+
+  const [, target] = await (await fetch(`${base}/api/targets`)).json();
+  assert.deepEqual([target.name, target.asleep], ['iPhone', true]);
+  assert.equal(browsers.has('laptop-12'), false, 'only phones are remembered');
+  const sent = await fetch(target.url, { method: 'POST', body: form(['a.txt', 'hello']) });
+  assert.equal(sent.status, 200);
+  fs.writeFileSync(path.join(browsers.spoolDir, 'leftover.part'), 'x');
+
+  const restarted = createBrowsers(browsers.spoolDir);
+  t.after(() => restarted.stop());
+  restarted.restore();
+  assert.deepEqual(fs.readdirSync(browsers.spoolDir), ['a.txt']);
+  // Opening it from the Home Screen gives the same phone a new id.
+  const again = fakePage();
+  restarted.connect('phone-456', 'iPhone', again, phone);
+  assert.ok(again.text.includes(sent.headers.get('x-file-tokens')));
+  assert.deepEqual(restarted.list().map((p) => [p.id, p.online]), [['phone-456', true]]);
+});
+
+test('a phone known to two computers is listed once, where it was last', () => {
+  const on = (id, online, seen) => [{ id, name: 'iPhone', address: '3.3.3.3', online, seen }];
+  const list = (a, b) => deviceList({ name: 'pi', address: '1.1.1.1', port: 1, browsers: a }, [{ name: 'pc', address: '2.2.2.2', port: 1, browsers: b }])
+    .filter((d) => d.name.startsWith('iPhone')).map((d) => [d.url.split('=')[1], d.asleep]);
+  assert.deepEqual(list(on('at-pi', false, 5), on('at-pc', false, 9)), [['at-pc', true]]);
+  assert.deepEqual(list(on('at-pi', true, 5), on('at-pc', false, 9)), [['at-pi', false]]);
 });
 
 test('an interrupted upload leaves nothing behind', async (t) => {

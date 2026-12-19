@@ -1,9 +1,8 @@
-import os from 'node:os';
 import path from 'node:path';
 import qrcode from 'qrcode-terminal';
-import { loadConfig } from './config.js';
+import { loadConfig, home } from './config.js';
 import { createServer } from './server.js';
-import { createBrowsers, emptySpool } from './browsers.js';
+import { createBrowsers } from './browsers.js';
 import { startDiscovery, startSharedName, SHARED_HOST } from './discovery.js';
 import { autostart } from './autostart.js';
 import { lanInterfaces } from './net.js';
@@ -21,7 +20,7 @@ function qr() {
 
 function start() {
   const config = loadConfig();
-  const browsers = createBrowsers(path.join(os.tmpdir(), 'wifi-drop-waiting'));
+  const browsers = createBrowsers(path.join(home(), 'waiting'));
   let discovery;
   const server = createServer(config, () => discovery.peers(), browsers, console.log, createNotifier(config.saveDir));
   server.on('error', (err) => {
@@ -32,7 +31,7 @@ function start() {
   });
   discovery = startDiscovery(config, browsers.list);
   server.listen(config.port, '0.0.0.0', () => {
-    emptySpool(browsers.spoolDir); // only now are we sure no other copy is using it
+    browsers.restore(); // only now are we sure no other copy is using it
     startSharedName();
     console.log(`WiFi Drop is on as "${config.name}". Files are saved to ${config.saveDir}`);
     qr();

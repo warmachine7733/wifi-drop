@@ -29,7 +29,7 @@ Run `npm run qr` on a computer and scan the code, or open `http://wifidrop.local
 
 - **iPhone and iPad:** open **Setup** on that page and build the shortcut once. After that, double-tap the back of the iPhone, or use Share in Photos.
 - **Android:** use the web page. Add it to the home screen for quick access.
-- **To receive on a phone or tablet:** keep the page open, then save each file as it arrives.
+- **To receive on a phone or tablet:** open the page once so it is remembered. It stays listed for a week after you last opened it, shown as asleep while locked or closed. Files wait until you open the page again.
 
 ## Use the page
 
@@ -49,9 +49,9 @@ Computers running WiFi Drop show a notification when files arrive. On Windows, c
 
 ## Good to know
 
-- At least one computer must be running WiFi Drop. Only devices that are on and running it, or have the page open, are listed.
+- At least one computer must be running WiFi Drop. Computers are listed while running it.
 - Computers save files to `Downloads/WiFi Drop` and never overwrite an existing file.
-- Files sent to a phone wait on a computer for up to an hour, so it needs enough free disk space.
+- Files sent to a phone wait on a computer for up to a day, in `.wifi-drop/waiting` in your home folder, so it needs enough free disk space.
 - There is no PIN. Anyone on the same Wi-Fi can send files to your computers, and transfers are not encrypted. Turn it off on public Wi-Fi.
 - If devices can't see each other, check that they are not on a guest network, that the router's "AP isolation" is off, and that no VPN is blocking local traffic.
 
