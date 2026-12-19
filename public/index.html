@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WiFi Drop</title>
-<link id="manifest" rel="manifest" href="/api/manifest">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/style.css">
@@ -18,41 +18,26 @@
 <header>
   <b>WiFi Drop</b>
   <button id="open-inbox" class="pill" hidden>Transfers</button>
-  <button id="open-add" class="pill" hidden>Add device</button>
-  <button id="open-setup" class="pill" hidden>Setup</button>
+  <button id="open-setup" class="pill">Setup</button>
 </header>
 
 <main id="stage">
   <svg id="arcs" aria-hidden="true"></svg>
   <div id="devices"></div>
-  <button id="deck" hidden></button>
-  <div id="caption" hidden><p id="live" hidden></p><p id="status" role="status"></p><button id="clear" hidden>Clear</button></div>
+  <button id="deck"></button>
+  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><p id="hint" class="muted" hidden></p><button id="nudge" class="link" hidden>Get alerts when this page is closed</button><button id="clear" hidden>Clear</button></div>
   <input id="files" type="file" multiple hidden>
 </main>
 
 <section id="welcome" hidden>
-  <div id="welcome-home" hidden>
-    <h1>Add WiFi Drop to your Home Screen</h1>
-    <p>That lets this device get alerts, even when it is locked.</p>
-    <ol>
-      <li>Tap <b>Share</b> in Safari.</li>
-      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
-      <li>Open <b>WiFi Drop</b> from your Home Screen.</li>
-    </ol>
-    <button id="use-here" class="link">Use it in Safari without alerts</button>
-  </div>
-  <form id="welcome-join" hidden>
-    <h1 id="welcome-title"></h1>
-    <p id="welcome-text"></p>
+  <form id="welcome-join">
+    <h1>Join this group of devices</h1>
+    <p>They will see this device even when it is on another network. You choose which files to accept.</p>
     <label for="join-name">This device's name</label>
     <input id="join-name" maxlength="40" autocomplete="off" required>
-    <button class="pill main" id="join"></button>
+    <button class="pill main" id="join">Join</button>
+    <button type="button" class="link" id="join-cancel">Not now</button>
     <p class="error" id="join-error" role="alert"></p>
-  </form>
-  <form id="welcome-code" hidden>
-    <label for="join-code">Already using it on another device? Open <b>Add device</b> there and type the code here.</label>
-    <div class="row"><input id="join-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="pill">Use code</button></div>
-    <p class="error" id="code-error" role="alert"></p>
   </form>
 </section>
 
@@ -76,18 +61,6 @@
   </div>
 </dialog>
 
-<dialog id="add" aria-label="Add device">
-  <div class="grip"><h2>Add a device</h2><button class="pill close">Done</button></div>
-  <div class="body">
-    <p>Scan this with the other device's camera. It only has to be done once.</p>
-    <div id="qr"></div>
-    <button id="copy-link" class="pill">Copy link</button>
-    <h3>Or type a code</h3>
-    <p>Open <b id="site"></b> on the other device and type <b id="code">…</b></p>
-    <p class="muted">The code works for 10 minutes. Only share these with people you trust: anyone who joins can offer files to your devices.</p>
-  </div>
-</dialog>
-
 <dialog id="setup" aria-label="Setup">
   <div class="grip"><h2>Setup</h2><button class="pill close">Done</button></div>
   <div class="body">
@@ -96,9 +69,27 @@
     <h3>Alerts</h3>
     <p id="alerts-text"></p>
     <button id="alerts" class="pill main" hidden>Turn on alerts</button>
-    <h3>Devices in this group</h3>
+    <ol id="alerts-home" hidden>
+      <li>Tap <b>Share</b> in Safari.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>WiFi Drop</b> from your Home Screen and turn on alerts here.</li>
+    </ol>
+    <h3>Remembered devices</h3>
+    <p class="muted">Devices on this Wi-Fi appear by themselves while WiFi Drop is open on them. They are remembered after the first accepted file.</p>
     <ul id="members"></ul>
-    <button id="leave" class="pill">Leave this group</button>
+    <button id="leave" class="pill">Forget all devices</button>
+    <details id="manual">
+      <summary>Add a device on another network or VPN</summary>
+      <p>Scan this with its camera, or send it the link.</p>
+      <div id="qr"></div>
+      <button id="copy-link" class="pill">Copy link</button>
+      <p>Or type <b id="code">…</b> in this same place on the other device. The code works for 10 minutes. Anyone who joins can offer you files.</p>
+      <form id="use-code">
+        <label for="join-code">Code from another device</label>
+        <div class="row"><input id="join-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="pill">Use code</button></div>
+        <p class="error" id="code-error" role="alert"></p>
+      </form>
+    </details>
   </div>
 </dialog>
 </body>

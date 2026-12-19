@@ -129,7 +129,7 @@ function createDevice(info) {
   const device = { node, info, x: 0, y: 0, busy: false, unsent: [] };
   const queue = []; // batches of files
   let resetTimer;
-  const idle = () => (device.info.awake ? '' : 'Asleep');
+  const idle = () => (!device.info.awake ? 'Asleep' : device.info.near ? 'Nearby' : '');
   const look = (state, text) => {
     clearTimeout(resetTimer);
     node.classList.remove('waiting', 'sending', 'sent', 'failed');
@@ -147,7 +147,7 @@ function createDevice(info) {
     device.info = next;
     if (title.textContent !== next.name) title.textContent = next.name;
     node.classList.toggle('asleep', !next.awake);
-    if (['', 'Asleep'].includes(note.textContent)) note.textContent = idle();
+    if (['', 'Asleep', 'Nearby'].includes(note.textContent)) note.textContent = idle();
   };
   device.catch = () => {
     animate(bubble, [1.22, .82, 1.12, 1].map((s) => ({ transform: `scale(${s})` })), { duration: 520 });
@@ -275,6 +275,7 @@ const meter = {
 };
 
 let offline = false;
+let alertsOn = null; // not known yet
 function showDevices(list) {
   const current = new Set(list.map((d) => d.id));
   let changed = false;
@@ -296,7 +297,9 @@ function showDevices(list) {
   }
   if (changed) layout();
   if (!list.length && !document.hidden) for (const delay of [0, 350]) wave(home.x, home.y, home.reach * 1.2, { duration: 1800, delay });
-  $('members').replaceChildren(...list.map(({ id, name }) => {
+  const remembered = list.filter((d) => !d.near);
+  $('leave').hidden = !remembered.length;
+  $('members').replaceChildren(...remembered.map(({ id, name }) => {
     const line = el('li');
     const button = el('button', { className: 'pill', textContent: 'Remove', ariaLabel: `Remove ${name}` });
     button.onclick = async () => { button.disabled = true; await api('forget', { target: id }).catch(() => {}); refresh(); };
@@ -319,9 +322,12 @@ let notice = '';
 let noticeTimer;
 function updateStatus() {
   const text = notice || (offline ? 'No internet connection. Retrying…'
-    : !devices.size ? 'Tap Add device to connect your phone or computer'
+    : !devices.size ? 'Looking for devices on this Wi-Fi…'
     : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
   if ($('status').textContent !== text) $('status').textContent = text;
+  $('hint').textContent = `Open ${location.host} on them. A VPN hides devices from each other.`;
+  $('hint').hidden = offline || devices.size > 0 || deck.files.length > 0;
+  $('nudge').hidden = alertsOn !== false || !devices.size || deck.files.length > 0 || !!notice;
 }
 function say(text, ms) {
   notice = text;
@@ -716,8 +722,10 @@ async function subscription() {
 }
 async function register() {
   const { devices: list, alerts } = await api('join', { name: me.name, kind, sub: await subscription() });
+  alertsOn = alerts;
+  $('alerts-home').hidden = canAlert || !onApple;
   $('alerts-text').textContent = alerts ? 'On. This device is alerted even when WiFi Drop is closed.'
-    : !canAlert ? (onApple ? 'Add WiFi Drop to your Home Screen and open it from there to get alerts.' : 'This browser does not support alerts. Keep the page open to receive files.')
+    : !canAlert ? (onApple ? 'To get alerts, even when locked:' : 'This browser does not support alerts. Keep the page open to receive files.')
     : Notification.permission === 'denied' ? 'Blocked. Allow notifications for WiFi Drop in your settings, then reopen it.'
     : 'Off. Files can only arrive while this page is open.';
   $('alerts').hidden = alerts || !canAlert || Notification.permission === 'denied';
@@ -726,12 +734,14 @@ async function register() {
 $('alerts').onclick = async () => {
   await Notification.requestPermission();
   await register().catch(() => {});
+  updateStatus();
 };
+$('nudge').onclick = () => (canAlert && Notification.permission === 'default' ? $('alerts') : $('open-setup')).click();
 
 // --- Sheets: swipe down to close ---
-for (const name of ['inbox', 'setup', 'add']) {
+for (const name of ['inbox', 'setup']) {
   const sheet = $(name);
-  $('open-' + name).onclick = () => { sheet.style.transform = ''; sheet.showModal(); if (name === 'add') showInvite(); };
+  $('open-' + name).onclick = () => { sheet.style.transform = ''; sheet.showModal(); };
   const close = (from = 0) => {
     const motion = animate(sheet, [{ transform: `translateY(${from}px)` }, { transform: 'translateY(100%)' }], { duration: 260, easing: 'cubic-bezier(.4, 0, .8, .6)' });
     if (motion) motion.onfinish = () => sheet.close(); else sheet.close();
@@ -750,12 +760,12 @@ for (const name of ['inbox', 'setup', 'add']) {
 
 // --- Joining a group of devices ---
 const inviteLink = () => `${location.origin}/#join=${me.room}`;
+$('manual').ontoggle = () => { if ($('manual').open) showInvite(); };
 async function showInvite() {
   const qr = qrcode(0, 'M');
   qr.addData(inviteLink());
   qr.make();
   $('qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 3 });
-  $('site').textContent = location.host;
   $('code').textContent = '…';
   try { $('code').textContent = (await api('code')).code; } catch { $('code').textContent = '(no connection)'; }
 }
@@ -763,76 +773,82 @@ $('copy-link').onclick = async () => {
   try { await navigator.clipboard.writeText(inviteLink()); $('copy-link').textContent = 'Copied'; } catch { prompt('Copy this link', inviteLink()); }
   setTimeout(() => { $('copy-link').textContent = 'Copy link'; }, 1500);
 };
-/** On iPhone, "Add to Home Screen" reads the group from here. */
-const carryRoom = (room) => { $('manifest').href = `/api/manifest?h=${room}`; };
-
-function welcome(room, skipHome = false) {
+function welcome(room) {
   $('welcome').hidden = false;
-  for (const id of ['deck', 'caption', 'open-add', 'open-setup']) $(id).hidden = true;
-  const toHome = onApple && !installed && !skipHome;
-  $('welcome-home').hidden = !toHome;
-  $('welcome-join').hidden = toHome;
-  $('welcome-code').hidden = toHome || !!room;
-  const target = room ?? newToken();
-  carryRoom(target);
-  $('welcome-title').textContent = room ? 'Join your other devices' : 'Send files to any of your devices';
-  $('welcome-text').textContent = room ? 'This device will show up on them, and you choose which files to accept.' : 'Start here, then add your phone, tablet or another computer. Files go straight between them.';
-  $('join').textContent = room ? 'Join and allow alerts' : 'Start and allow alerts';
-  $('join-name').value ||= me.name || guess;
-  $('use-here').onclick = () => welcome(target, true);
+  $('join-name').value = me.name || guess;
+  $('join-cancel').onclick = () => { history.replaceState(null, '', '/'); $('welcome').hidden = true; start(); };
   $('welcome-join').onsubmit = async (e) => {
     e.preventDefault();
     const asked = canAlert ? Notification.requestPermission().catch(() => {}) : null; // must come first: browsers only allow it right after a tap
     $('join').disabled = true;
     $('join-error').textContent = '';
     await asked;
-    const before = me.room;
-    saveMe({ room: target, name: $('join-name').value.trim() || guess });
-    try { await enter(); } catch (err) {
-      saveMe({ room: before });
-      $('join-error').textContent = `${sentence(err.message)}`;
+    const before = { room: me.room, name: me.name };
+    saveMe({ room, name: $('join-name').value.trim() || guess });
+    try { await enter(); $('welcome').hidden = true; } catch (err) {
+      saveMe(before);
+      $('join-error').textContent = sentence(err.message);
     }
     $('join').disabled = false;
   };
 }
-$('welcome-code').onsubmit = async (e) => {
+$('use-code').onsubmit = async (e) => {
   e.preventDefault();
   $('code-error').textContent = '';
-  try { welcome((await api('redeem', { code: $('join-code').value })).room); } catch (err) { $('code-error').textContent = err.message; }
+  try {
+    const { room } = await api('redeem', { code: $('join-code').value });
+    $('setup').close();
+    welcome(room);
+  } catch (err) { $('code-error').textContent = err.message; }
 };
+/** Starts over as a new device that remembers nobody. */
 function leaveGroup() {
-  saveMe({ room: null, id: newToken(), secret: newToken() });
+  saveMe({ room: newToken(), id: newToken(), secret: newToken() });
   location.replace('/');
 }
 $('leave').onclick = async () => {
-  await api('forget', { target: me.id }).catch(() => {});
+  if (!confirm('Forget all remembered devices?')) return;
+  for (const { info } of devices.values()) if (!info.near) await api('forget', { target: info.id }).catch(() => {});
   leaveGroup();
 };
 $('name').onchange = () => { saveMe({ name: $('name').value.trim() || guess }); $('name').value = me.name; register().catch(() => {}); };
 $('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
 
 let started = false;
-/** Shows the stage once the server knows this device. */
+/** Registers this device, then keeps the list and the mailbox up to date. */
 async function enter() {
   const list = await register();
-  carryRoom(me.room);
   history.replaceState(null, '', '/');
-  $('welcome').hidden = true;
-  for (const id of ['deck', 'caption', 'open-add', 'open-setup']) $(id).hidden = false;
   $('name').value = me.name;
-  if (!deck.cards.length) fillDeck([]);
+  offline = false;
   showDevices(list);
   updateStatus();
   if (started) return;
   started = true;
   startPolling({ offer: onOffer, cancel: onCancel });
-  setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
-  // Newly added devices should appear quickly while someone is adding one.
-  setInterval(() => { if (!document.hidden && ($('add').open || !devices.size)) refresh(); }, 4000);
+  let searching = Date.now();
+  let last = Date.now();
+  addEventListener('pointerdown', () => { searching = Date.now(); });
+  setInterval(() => { // quick while someone is using the page, easy on the server otherwise
+    const pause = Date.now() - searching < 2 * 60_000 ? 4000 : 25_000;
+    if (document.hidden || Date.now() - last < pause) return;
+    last = Date.now();
+    refresh();
+  }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return sayAway();
+    searching = Date.now();
     refresh();
     check();
+  });
+}
+function start() {
+  if (!me.room) saveMe({ room: newToken(), name: guess });
+  enter().catch((err) => {
+    if (err.status === 410) return leaveGroup();
+    offline = true;
+    updateStatus();
+    setTimeout(start, 3000);
   });
 }
 
@@ -845,17 +861,7 @@ tabs.onmessage = () => {
 };
 
 layout();
+fillDeck([]);
 const invited = /^#join=([0-9a-f]{32})$/.exec(location.hash)?.[1];
-const carried = /^[0-9a-f]{32}$/.exec(new URLSearchParams(location.search).get('h') ?? '')?.[0];
-addEventListener('hashchange', () => location.reload());
-if (invited && invited !== me.room) welcome(invited);
-else if (me.room) {
-  const start = () => enter().catch((err) => {
-    if (err.status === 410) return leaveGroup();
-    $('caption').hidden = false;
-    offline = true;
-    updateStatus();
-    setTimeout(start, 3000);
-  });
-  start();
-} else welcome(carried);
+addEventListener('hashchange', () => { if (location.hash) location.reload(); });
+if (invited && invited !== me.room) welcome(invited); else start();

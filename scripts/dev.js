@@ -5,11 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as webpush from 'web-push';
 import { createApi } from '../lib/api.js';
-import { GET as manifest } from '../api/manifest.js';
 import { memoryRedis } from './memory-redis.js';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const { headers: rules } = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url)));
 const security = Object.fromEntries(rules[0].headers.map(({ key, value }) => [key, value]));
 const call = createApi({
@@ -21,7 +20,6 @@ const port = Number(process.argv[2] ?? 3000);
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
   const reply = (status, type, body) => { res.writeHead(status, { ...security, 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
-  if (url.pathname === '/api/manifest') return reply(200, 'application/manifest+json', await manifest(new Request(url)).text());
   if (url.pathname === '/api/op') {
     let text = '';
     for await (const part of req) text += part;

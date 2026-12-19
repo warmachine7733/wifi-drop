@@ -66,6 +66,8 @@ header .pill { padding: 10px 14px; font-size: 15px; pointer-events: auto; }
 #caption { position: absolute; inset: auto 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; min-height: 58px; text-align: center; }
 #live { font-size: 15px; color: var(--sun); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #hint { font-size: 14px; }
+#hint { font-size: 14px; }
+#nudge { min-height: 34px; padding: 4px 8px; font-size: 14px; }
 #status { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 #clear { min-height: 32px; padding: 2px 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #empty { position: absolute; inset: 24% 24px auto; text-align: center; color: var(--muted); }
@@ -112,14 +114,16 @@ ol { padding-left: 22px; } ol li { margin: 12px 0; }
 @keyframes rise { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation: none !important; transition: none !important; } }
 
-#welcome { position: fixed; inset: 0; z-index: 2; overflow-y: auto; padding: calc(110px + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); }
+#welcome { position: fixed; inset: 0; z-index: 4; background: var(--field); overflow-y: auto; padding: calc(110px + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); }
 #welcome > * { max-width: 420px; margin: 0 auto; }
 #welcome h1 { margin: 0 0 12px; font-size: clamp(30px, 8vw, 40px); line-height: 1.1; letter-spacing: -.02em; text-wrap: balance; }
 #welcome label { display: block; margin: 28px 0 8px; }
 #welcome input { width: 100%; min-height: 50px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--deep); }
 #welcome .main { width: 100%; min-height: 52px; margin-top: 14px; border-radius: 26px; }
 #welcome form + form { margin-top: 28px; padding-top: 4px; border-top: 1px solid var(--line); }
-#welcome ol { font-size: 18px; }
+#manual { margin-top: 26px; border-top: 1px solid var(--line); }
+#manual summary { padding: 16px 0; font-weight: 600; cursor: pointer; }
+#manual form { margin-top: 18px; }
 .link { min-height: 44px; padding: 8px 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .error { min-height: 22px; margin-top: 8px; color: var(--bad); }
 button:disabled { opacity: .6; }

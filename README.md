@@ -2,7 +2,7 @@
 
 Send photos and files straight between your devices: https://wifi-drop-ten.vercel.app
 
-Add each device once with a QR code, link or short code. To send, pick files and flick them at a device. It gets an alert, even when locked, and chooses Accept or Decline.
+Open it on two devices on the same Wi-Fi and they find each other. Pick files and flick them at a device, which chooses Accept or Decline. After the first accepted file, devices remember each other and can be alerted even when locked.
 
 ## Good to know
 
@@ -10,7 +10,7 @@ Add each device once with a QR code, link or short code. To send, pick files and
 - Both devices should be on the same Wi-Fi. There is no relay, so a VPN or a strict network can block transfers.
 - The sender keeps the page open until the transfer finishes. On a phone, save received files before closing the app.
 - On iPhone, alerts only work when WiFi Drop is opened from the Home Screen.
-- Anyone with your QR code, link or a current code can join your group and offer you files. Remove devices in Setup.
+- "Same Wi-Fi" means the same internet address. A VPN or iCloud Private Relay hides a device; add it in Setup with a QR code, link or code instead. Some providers share one address between homes, so a stranger could appear nearby. They can only offer files, which you can decline.
 
 ## Develop
 

@@ -11,9 +11,9 @@ function setup() {
   const pushed = [];
   const state = { result: 'sent', now: 1e12 };
   const call = createApi({ redis: memoryRedis(), push: async (sub, payload) => { pushed.push(payload); return state.result; }, vapidKey: 'key', now: () => state.now });
-  const device = (n, room = ROOM) => {
+  const device = (n, room = ROOM, ip = '1.2.3.4') => {
     const me = { room, id: token(n), secret: token(`${n}${n}${n}`) };
-    return (op, data = {}) => call({ op, ...me, ...data }, '1.2.3.4');
+    return (op, data = {}) => call({ op, ...me, ...data }, ip);
   };
   return { call, device, pushed, state };
 }
@@ -25,9 +25,9 @@ test('devices in a group see each other, awake or asleep', async () => {
   const [pc, phone] = [device(1), device(2)];
   await pc('join', { name: 'PC' });
   const { devices } = await phone('join', { name: 'iPhone', kind: 'phone', sub: SUB });
-  assert.deepEqual(devices, [{ id: token(1), name: 'PC', kind: 'computer', awake: true, alerts: false }]);
+  assert.deepEqual(devices, [{ id: token(1), name: 'PC', kind: 'computer', awake: true, alerts: false, near: false }]);
   await phone('away');
-  assert.deepEqual((await pc('hello')).devices, [{ id: token(2), name: 'iPhone', kind: 'phone', awake: false, alerts: true }]);
+  assert.deepEqual((await pc('hello')).devices, [{ id: token(2), name: 'iPhone', kind: 'phone', awake: false, alerts: true, near: false }]);
   state.now += 31 * 24 * 3600 * 1000;
   assert.deepEqual((await pc('hello')).devices, [], 'forgotten after a month');
 });
@@ -44,13 +44,13 @@ test('an offer alerts the other device and waits in its mailbox once', async () 
   assert.deepEqual((await phone('poll')).messages, []);
 
   state.result = 'gone';
-  assert.deepEqual(await pc('send', { to: token(2), message: offer }), { alerted: false });
+  assert.deepEqual(await pc('send', { to: token(2), message: { ...offer, t: token(8) } }), { alerted: false });
   assert.equal((await pc('hello')).devices[0].alerts, false);
 });
 
 test('outsiders and impostors get nothing', async () => {
   const { device, call } = setup();
-  const [pc, phone, outsider] = [device(1), device(2), device(3, token('b'))];
+  const [pc, phone, outsider] = [device(1), device(2), device(3, token('b'), '9.9.9.9')];
   await pc('join', { name: 'PC' });
   await phone('join', { name: 'iPhone' });
   await outsider('join', { name: 'Outsider' });
@@ -59,6 +59,10 @@ test('outsiders and impostors get nothing', async () => {
   for (const op of ['join', 'hello', 'away', 'send', 'code', 'forget']) {
     await fails(pc(op, { secret: token(5), to: token(2), message: offer, target: token(2) }), 410);
   }
+  await pc('send', { to: token(2), message: offer });
+  for (const type of ['deny', 'cancel']) await fails(outsider('send', { to: token(1), message: { type, t: offer.t } }), 404);
+  await fails(pc('send', { to: token(2), message: { type: 'deny', t: offer.t } }), 404);
+  await phone('send', { to: token(1), message: { type: 'deny', t: offer.t } });
   await fails(call({ op: 'constructor' }), 400);
   await fails(call({ op: 'hello', room: 'x' }), 400);
   await fails(pc('send', { to: token(2), message: { type: 'offer', t: 'x' } }), 400);
@@ -87,5 +91,41 @@ test('a forgotten device is out', async () => {
   await device(2)('join', { name: 'iPhone' });
   await device(1)('forget', { target: token(2) });
   await fails(device(2)('hello'), 410);
+  await device(2)('away');
   assert.deepEqual((await device(1)('hello')).devices, []);
+});
+
+test('devices on the same Wi-Fi find each other, and accepting makes it last', async () => {
+  const { device, state } = setup();
+  const [pc, phone, elsewhere] = [device(1, token('c')), device(2, token('d')), device(3, token('e'), '9.9.9.9')];
+  await pc('join', { name: 'PC' });
+  await phone('join', { name: 'iPhone', kind: 'phone' });
+  assert.deepEqual((await elsewhere('join', { name: 'Elsewhere' })).devices, []);
+  const seen = async (d) => (await d('hello')).devices.map((x) => [x.name, x.near, x.awake]);
+  assert.deepEqual(await seen(pc), [['iPhone', true, true]]);
+  await fails(elsewhere('send', { to: token(1), message: offer }), 404);
+
+  await phone('away');
+  assert.deepEqual(await seen(pc), [], 'a nearby device is gone once it closes the page');
+  await phone('hello');
+  await pc('send', { to: token(2), message: offer });
+  state.now += 100_000; // the sender's page went to the background meanwhile
+  await phone('send', { to: token(1), message: { type: 'accept', t: offer.t, sdp: { type: 'offer', sdp: 'x' } } });
+  await phone('away');
+  assert.deepEqual(await seen(pc), [['iPhone', false, false]], 'remembered while asleep');
+  assert.deepEqual(await seen(phone), [['PC', false, true]]);
+
+  await pc('forget', { target: token(2) });
+  await phone('away');
+  assert.deepEqual(await seen(pc), []);
+  await fails(phone('hello', { room: token('c') }), 410);
+});
+
+test('a phone that moved to its Home Screen is listed once', async () => {
+  const { device } = setup();
+  await device(1)('join', { name: 'PC' });
+  await device(2)('join', { name: 'iPhone' });
+  await device(2)('away');
+  await device(3, token('f'))('join', { name: 'iPhone' });
+  assert.deepEqual((await device(1)('hello')).devices.map((d) => d.id), [token(3)]);
 });

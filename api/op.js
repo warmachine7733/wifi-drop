@@ -10,7 +10,7 @@ export async function POST(request) {
     if (text.length > 40_000) throw new ApiError(413, 'Too large');
     let body;
     try { body = JSON.parse(text); } catch { throw new ApiError(400, 'Bad request'); }
-    return Response.json(await handle(body, request.headers.get('x-real-ip') ?? ''), { headers });
+    return Response.json(await handle(body, request.headers.get('x-real-ip') ?? 'unknown'), { headers });
   } catch (err) {
     if (err instanceof ApiError) return Response.json({ error: err.message }, { status: err.status, headers });
     console.error(err);
