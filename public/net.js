@@ -66,7 +66,7 @@ export function startPolling(callbacks) {
 /** The next message about a transfer, or null after `ms`. */
 function nextMessage(t, ms) {
   return new Promise((resolve) => {
-    const done = (m) => { clearTimeout(timer); waiting.delete(t); resolve(m); };
+    const done = (m) => { clearTimeout(timer); if (waiting.get(t) === done) waiting.delete(t); resolve(m); };
     const timer = setTimeout(done, ms, null);
     waiting.set(t, done);
   });
@@ -215,20 +215,33 @@ const visible = () => new Promise((resolve) => {
   look();
 });
 
+/** Rejects once the page is back after a real absence: the old connection is not worth waiting for. */
+function returned() {
+  let look;
+  const promise = new Promise((resolve, reject) => {
+    look = () => { if (!document.hidden && Date.now() - lastHidden > 3000) reject(new Error('the connection was lost')); };
+    document.addEventListener('visibilitychange', look);
+  });
+  promise.catch(() => {});
+  return { promise, stop: () => document.removeEventListener('visibilitychange', look) };
+}
+
 /** Accepts an offer and resolves to the files. With `resumes`, it carries on after the phone was locked. */
 export async function receiveFiles(offer, { resumes, resuming, progress }) {
   const state = { files: [], file: null, total: 0 }; // what has arrived so far
   for (;;) {
     const began = Date.now();
-    try { return await receiveOnce(offer, state, progress); } catch (err) {
+    try { return await receiveOnce(offer, state, progress, resumes); } catch (err) {
       if (!resumes || (!document.hidden && lastHidden < began)) throw err;
       await visible();
       resuming();
     }
   }
 }
-function receiveOnce(offer, state, progress) {
+function receiveOnce(offer, state, progress, resumes) {
   return busy(async () => {
+    const back = returned();
+    const unlessBack = (work) => (resumes ? Promise.race([work, back.promise]) : work);
     const n = crypto.getRandomValues(new Uint32Array(1))[0];
     const pc = new RTCPeerConnection(ICE);
     try {
@@ -241,19 +254,21 @@ function receiveOnce(offer, state, progress) {
         const until = Date.now() + 75_000; // a page in the background may be slow to notice
         let reply = nextMessage(offer.t, 75_000);
         await tell(offer.from, { type: 'accept', t: offer.t, n, sdp });
-        let answer = await reply;
+        let answer = await unlessBack(reply);
         while (answer?.type === 'answer' && answer.n !== n) { // meant for an earlier try
           reply = nextMessage(offer.t, Math.max(until - Date.now(), 0));
-          answer = await reply;
+          answer = await unlessBack(reply);
         }
         if (answer?.type !== 'answer') throw new Error(`${offer.name} has closed the page. Ask for it to be sent again`);
         await pc.setRemoteDescription(localOnly(answer.sdp));
       });
-      await within(opened(channel), 25_000, NO_PATH);
-      const received = await files;
+      await unlessBack(within(opened(channel), 25_000, NO_PATH));
+      const received = await unlessBack(files);
       await new Promise((resolve) => { channel.addEventListener('close', resolve); setTimeout(resolve, 3000); }); // lets "done" get through
       return received;
     } finally {
+      back.stop();
+      state.save?.(); // before the next try reads it
       waiting.delete(offer.t);
       pc.close();
     }
@@ -315,6 +330,7 @@ function collect(pc, channel, offer, state, progress) {
       finishFile();
     };
     channel.onclose = lost;
+    state.save = lost;
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') lost(); };
   });
 }
