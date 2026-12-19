@@ -9,7 +9,7 @@ Open it on two devices on the same Wi-Fi and they find each other. Pick files an
 - Files go directly between the two browsers (WebRTC) and are never stored on the server. Vercel and Redis only hold the device list, notification addresses and short-lived messages that connect the two devices.
 - Files only travel inside the local network, so both devices must be on the same Wi-Fi. Finding each other and Accept or Decline still need internet. A VPN, or Wi-Fi that isolates its devices, can block transfers.
 - The sender keeps the page open until the transfer finishes. Locking a phone pauses it; opening WiFi Drop there within 10 minutes carries on. On a phone, save received files before closing the app.
-- Scanning the code under **Add an iPhone or Mac** makes the scanning device take files from the one showing it without asking. Every other device still has to ask.
+- Scanning the code under **Add an iPhone or Mac** makes the scanning device take files from the one showing it without asking. A phone also stops asking for a device after the first accepted file; **Ask first** in Setup changes that. Every other device still has to ask.
 - On iPhone, alerts only work when WiFi Drop is opened from the Home Screen.
 - "Same Wi-Fi" means the same internet address. A VPN or iCloud Private Relay hides a device; add it in Setup with a QR code, link or code instead. Some providers share one address between homes, so a stranger could appear nearby. They can only offer files, which you can decline.
 

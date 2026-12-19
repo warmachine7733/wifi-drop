@@ -284,6 +284,16 @@ const meter = {
   },
 };
 
+/**
+ * Whether files from a device are taken without asking. Scanning its code is enough. A phone also trusts the devices
+ * it remembers, as its Home Screen app can lose the scan, and nothing is stored there until the person taps Save.
+ */
+const trusts = (id) => !me.ask?.includes(id) && (!!me.trusted?.includes(id) || (kind !== 'computer' && devices.get(id)?.info.near === false));
+function setTrust(id, on) {
+  const others = (list) => (list ?? []).filter((other) => other !== id);
+  saveMe({ trusted: on ? [...others(me.trusted), id] : others(me.trusted), ask: on ? others(me.ask) : [...others(me.ask), id] });
+}
+
 let offline = false;
 let alertsOn = null; // not known yet
 function showDevices(list) {
@@ -312,10 +322,10 @@ function showDevices(list) {
   $('members').replaceChildren(...remembered.map(({ id, name }) => {
     const line = el('li');
     const button = el('button', { className: 'pill', textContent: 'Remove', ariaLabel: `Remove ${name}` });
-    button.onclick = async () => { button.disabled = true; saveMe({ trusted: (me.trusted ?? []).filter((t) => t !== id) }); await api('forget', { target: id }).catch(() => {}); refresh(); };
-    const trusted = !!me.trusted?.includes(id);
+    button.onclick = async () => { button.disabled = true; setTrust(id, false); await api('forget', { target: id }).catch(() => {}); refresh(); };
+    const trusted = trusts(id);
     const trust = el('button', { className: 'pill', textContent: trusted ? 'Ask first' : 'Always accept', ariaLabel: `${trusted ? 'Ask before taking' : 'Always accept'} files from ${name}` });
-    trust.onclick = () => { saveMe({ trusted: trusted ? me.trusted.filter((t) => t !== id) : [...me.trusted ?? [], id] }); refresh(); };
+    trust.onclick = () => { setTrust(id, !trusted); refresh(); };
     line.append(el('div', { textContent: name }), trust, button);
     return line;
   }));
@@ -653,7 +663,7 @@ function onOffer(offer) {
     for (const n of await reg?.getNotifications({ tag: offer.t }) ?? []) n.close();
   };
   wave(home.x, home.y, home.reach * 1.3, { inward: true, duration: 600 });
-  if (offer.accepted || me.trusted?.includes(offer.from)) { // its code was scanned on this device
+  if (offer.accepted || trusts(offer.from)) {
     offers.set(offer.t, () => {});
     clear();
     accept(offer);
@@ -719,7 +729,12 @@ function stayAwake(from) {
   };
 }
 // Audio may only start after a tap. Files that are accepted without one need it unlocked beforehand.
-if (kind !== 'computer') addEventListener('click', () => { if (me.trusted?.length && !quietUsers) $('quiet').play().then(() => { if (!quietUsers) $('quiet').pause(); }).catch(() => {}); }, { once: true });
+function unlockQuiet() {
+  if (quietUsers || ![...devices.keys()].some(trusts)) return;
+  removeEventListener('click', unlockQuiet);
+  $('quiet').play().then(() => { if (!quietUsers) $('quiet').pause(); }).catch(() => {});
+}
+if (kind !== 'computer') addEventListener('click', unlockQuiet);
 
 /** Keeps received files on a phone until they are saved, as iOS may shut down the page while it is locked. */
 const shelf = (mode, work) => new Promise((resolve, reject) => {
@@ -935,7 +950,7 @@ $('use-code').onsubmit = async (e) => {
 };
 /** Starts over as a new device that remembers nobody. */
 function leaveGroup() {
-  saveMe({ room: newToken(), id: newToken(), secret: newToken(), trusted: [] });
+  saveMe({ room: newToken(), id: newToken(), secret: newToken(), trusted: [], ask: [] });
   location.replace('/');
 }
 $('leave').onclick = async () => {
@@ -1011,7 +1026,8 @@ if (scanned) {
   const code = room + id;
   if (id !== me.id && localStorage.paired !== code) { // a Home Screen app opens with the same code every time
     localStorage.paired = code;
-    saveMe({ room, name: me.name || guess, trusted: [...new Set([...me.trusted ?? [], id])] });
+    saveMe({ room, name: me.name || guess });
+    setTrust(id, true);
   }
 }
 const invited = /^#join=([0-9a-f]{32})$/.exec(location.hash)?.[1];
