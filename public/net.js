@@ -3,6 +3,7 @@
 export const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 const OFFER_MS = 10 * 60_000;
+const PAUSE_MS = 10 * 60_000; // how long a sender waits for a locked phone
 const CHUNK = 64 * 1024;
 const READ = 1024 * 1024;
 const ICE = { iceServers: [] }; // none on purpose: files may only take a path inside the local network
@@ -104,8 +105,9 @@ async function hurry(work) {
 /**
  * Asks `to` to take the files, then sends them. Progress counts what the other
  * device confirms, not what has left this one. Resolves once it has everything.
+ * A phone stops when it is locked; with `resumes`, it can come back and carry on.
  */
-export function sendFiles(to, files, { asked, connecting, progress }) {
+export function sendFiles(to, files, { resumes, asked, connecting, paused, progress }) {
   return busy(async () => {
     const t = newToken();
     const size = files.reduce((n, f) => n + f.size, 0);
@@ -116,17 +118,38 @@ export function sendFiles(to, files, { asked, connecting, progress }) {
     try {
       const { alerted } = await tell(to, { type: 'offer', t, count: files.length, size, names: files.slice(0, 3).map((f) => f.name) });
       asked(alerted);
-      const answer = await reply;
+      let answer = await reply;
       if (!answer) { leave(); throw new Error('there was no answer'); }
-      if (answer.type !== 'accept') throw Object.assign(new Error('it was declined'), { declined: true });
 
-      connecting();
-      pc = new RTCPeerConnection(ICE);
-      const incoming = new Promise((resolve) => { pc.ondatachannel = (e) => resolve(e.channel); });
-      await pc.setRemoteDescription(localOnly(answer.sdp));
-      await tell(to, { type: 'answer', t, sdp: await describe(pc, await pc.createAnswer()) });
-      const channel = await within(incoming.then(opened), 25_000, NO_PATH);
-      await stream(pc, channel, files, progress);
+      for (;;) {
+        if (answer.type !== 'accept') throw Object.assign(new Error('it was declined'), { declined: true });
+        connecting();
+        const again = nextMessage(t, 24 * 3600_000); // the phone asking to carry on
+        const { sdp, n } = answer;
+        pc = new RTCPeerConnection(ICE);
+        const attempt = (async (link) => {
+          const incoming = new Promise((resolve) => { link.ondatachannel = (e) => resolve(e.channel); });
+          await link.setRemoteDescription(localOnly(sdp));
+          await tell(to, { type: 'answer', t, n, sdp: await describe(link, await link.createAnswer()) });
+          const channel = await within(incoming.then(opened), 25_000, NO_PATH);
+          await stream(link, channel, files, progress, n !== undefined);
+          return 'done';
+        })(pc);
+        attempt.catch(() => {}); // it also fails when replaced by the next one
+        let next;
+        try {
+          next = await Promise.race([attempt, again]);
+          if (next === 'done') return;
+        } catch (err) {
+          if (!resumes) throw err;
+          pc.close();
+          paused();
+          next = await Promise.race([again, new Promise((resolve) => { setTimeout(resolve, PAUSE_MS, null); })]);
+          if (!next) throw err;
+        }
+        pc.close();
+        answer = next;
+      }
     } finally {
       removeEventListener('pagehide', leave);
       waiting.delete(t);
@@ -135,7 +158,10 @@ export function sendFiles(to, files, { asked, connecting, progress }) {
   });
 }
 
-async function stream(pc, channel, files, progress) {
+/** With `asks`, the other side first says what it already has. */
+async function stream(pc, channel, files, progress, asks) {
+  let tellHave;
+  const have = new Promise((resolve) => { tellHave = resolve; });
   let confirmed = 0;
   let heard = Date.now();
   let watch;
@@ -143,6 +169,7 @@ async function stream(pc, channel, files, progress) {
     channel.onmessage = ({ data }) => {
       const m = JSON.parse(data);
       heard = Date.now();
+      if (m.type === 'have') tellHave(m);
       if (m.type === 'got') progress(confirmed = m.bytes);
       if (m.type === 'done') resolve();
     };
@@ -155,9 +182,12 @@ async function stream(pc, channel, files, progress) {
   channel.bufferedAmountLowThreshold = READ;
   const room = () => new Promise((resolve) => { channel.addEventListener('bufferedamountlow', resolve, { once: true }); });
   const send = async () => {
-    for (const file of files) {
-      channel.send(JSON.stringify({ type: 'file', name: file.name, size: file.size, mime: file.type }));
-      for (let at = 0; at < file.size; at += READ) {
+    const start = asks ? await Promise.race([have, finished]) : { files: 0, started: false, bytes: 0 };
+    for (const [i, file] of files.entries()) {
+      if (i < start.files) continue;
+      const carryOn = i === start.files && start.started;
+      if (!carryOn) channel.send(JSON.stringify({ type: 'file', name: file.name, size: file.size, mime: file.type }));
+      for (let at = carryOn ? start.bytes : 0; at < file.size; at += READ) {
         const part = await file.slice(at, at + READ).arrayBuffer();
         for (let i = 0; i < part.byteLength; i += CHUNK) {
           if (channel.bufferedAmount > 4 * READ) await Promise.race([room(), finished]);
@@ -177,19 +207,45 @@ async function stream(pc, channel, files, progress) {
 
 export const decline = (offer) => tell(offer.from, { type: 'deny', t: offer.t });
 
-/** Accepts an offer and resolves to the files. */
-export function receiveFiles(offer, { progress }) {
+let lastHidden = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) lastHidden = Date.now(); });
+const visible = () => new Promise((resolve) => {
+  const look = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', look); resolve(); } };
+  document.addEventListener('visibilitychange', look);
+  look();
+});
+
+/** Accepts an offer and resolves to the files. With `resumes`, it carries on after the phone was locked. */
+export async function receiveFiles(offer, { resumes, resuming, progress }) {
+  const state = { files: [], file: null, total: 0 }; // what has arrived so far
+  for (;;) {
+    const began = Date.now();
+    try { return await receiveOnce(offer, state, progress); } catch (err) {
+      if (!resumes || (!document.hidden && lastHidden < began)) throw err;
+      await visible();
+      resuming();
+    }
+  }
+}
+function receiveOnce(offer, state, progress) {
   return busy(async () => {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0];
     const pc = new RTCPeerConnection(ICE);
     try {
       const channel = pc.createDataChannel('files');
       channel.binaryType = 'arraybuffer';
-      const files = collect(pc, channel, offer, progress);
+      const files = collect(pc, channel, offer, state, progress);
       files.catch(() => {}); // reported below
       await hurry(async () => {
-        const reply = nextMessage(offer.t, 75_000); // a page in the background may be slow to notice
-        await tell(offer.from, { type: 'accept', t: offer.t, sdp: await describe(pc, await pc.createOffer()) });
-        const answer = await reply;
+        const sdp = await describe(pc, await pc.createOffer());
+        const until = Date.now() + 75_000; // a page in the background may be slow to notice
+        let reply = nextMessage(offer.t, 75_000);
+        await tell(offer.from, { type: 'accept', t: offer.t, n, sdp });
+        let answer = await reply;
+        while (answer?.type === 'answer' && answer.n !== n) { // meant for an earlier try
+          reply = nextMessage(offer.t, Math.max(until - Date.now(), 0));
+          answer = await reply;
+        }
         if (answer?.type !== 'answer') throw new Error(`${offer.name} has closed the page. Ask for it to be sent again`);
         await pc.setRemoteDescription(localOnly(answer.sdp));
       });
@@ -204,29 +260,43 @@ export function receiveFiles(offer, { progress }) {
   });
 }
 
-function collect(pc, channel, offer, progress) {
+function collect(pc, channel, offer, state, progress) {
   return new Promise((resolve, reject) => {
-    const files = [];
-    let file = null;
-    let total = 0;
-    let told = 0;
+    const { files } = state;
+    let { file, total } = state;
+    let told = total;
     let finished = false;
     let watch = null;
     let heard = Date.now();
-    const lost = () => { clearInterval(watch); if (!finished) reject(new Error('the connection was lost')); };
+    const woke = () => { if (!document.hidden) heard = Math.min(heard, Date.now() - 26_000); }; // data must follow within seconds
+    document.addEventListener('visibilitychange', woke);
+    const stop = () => { clearInterval(watch); document.removeEventListener('visibilitychange', woke); };
+    let over = false;
+    const lost = () => {
+      if (over) return;
+      over = true;
+      if (!finished) Object.assign(state, { file, total });
+      channel.onmessage = null; // whatever comes later is sent again
+      stop();
+      if (!finished) reject(new Error('the connection was lost'));
+    };
     const finishFile = () => {
       if (!file || file.got < file.size) return;
       files.push(new File([...file.blobs, ...file.parts], file.name, { type: file.mime }));
       file = null;
       if (files.length === offer.count) {
         finished = true;
-        clearInterval(watch);
+        stop();
         channel.send(JSON.stringify({ type: 'got', bytes: total }));
         channel.send(JSON.stringify({ type: 'done' }));
         resolve(files);
       }
     };
-    channel.onopen = () => { heard = Date.now(); watch = setInterval(() => { if (Date.now() - heard > 30_000) lost(); }, 2000); };
+    channel.onopen = () => {
+      heard = Date.now();
+      channel.send(JSON.stringify({ type: 'have', files: files.length, started: !!file, bytes: file?.got ?? 0 }));
+      watch = setInterval(() => { if (Date.now() - heard > 30_000) lost(); }, 2000);
+    };
     channel.onmessage = ({ data }) => {
       heard = Date.now();
       if (finished) return;

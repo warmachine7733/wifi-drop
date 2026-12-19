@@ -189,6 +189,13 @@ function createDevice(info) {
     row(`Asking ${name}…`);
     try {
       await sendFiles(device.info.id, files, {
+        resumes: ['phone', 'tablet'].includes(device.info.kind),
+        paused() {
+          device.stopProgress();
+          look('waiting', 'Paused');
+          row(`Paused. Open WiFi Drop on ${name} to carry on`);
+          say(`Paused: ${name} was locked or lost the connection. Open WiFi Drop there to carry on, and keep this page open.`, 10 * 60_000);
+        },
         asked(alerted) {
           const unseen = !alerted && !device.info.awake;
           note.textContent = unseen ? 'Not open' : 'Asking…';
@@ -646,7 +653,7 @@ function onOffer(offer) {
     for (const n of await reg?.getNotifications({ tag: offer.t }) ?? []) n.close();
   };
   wave(home.x, home.y, home.reach * 1.3, { inward: true, duration: 600 });
-  if (me.trusted?.includes(offer.from)) { // its code was scanned on this device
+  if (offer.accepted || me.trusted?.includes(offer.from)) { // its code was scanned on this device
     offers.set(offer.t, () => {});
     clear();
     accept(offer);
@@ -670,18 +677,22 @@ function onCancel(t) {
   offers.delete(t);
 }
 async function accept(offer) {
-  rememberOffer(offer.t);
+  // If the app is closed before everything has arrived, it starts again when it is opened.
+  rememberOffer(offer.t, kind === 'computer' ? null : { ...offer, at: Date.now(), accepted: true });
   const device = devices.get(offer.from);
   say(`Connecting to ${offer.name}…`, 90_000);
   try {
     const files = await receiveFiles(offer, {
-      progress(moved) { say(`Receiving from ${offer.name}. Keep this page open.`, 5000); (device ?? meter.nobody).progress(moved, offer.size, `From ${offer.name}`); },
+      resumes: kind !== 'computer',
+      resuming() { say(`Carrying on with ${offer.name}…`, 90_000); },
+      progress(moved) { say(`Receiving from ${offer.name}. ${kind === 'computer' ? 'Keep this page open' : 'Locking pauses it'}.`, 5000); (device ?? meter.nobody).progress(moved, offer.size, `From ${offer.name}`); },
     });
     say(`${count(files.length)} from ${offer.name}`, 5000);
     keep(files, offer.name);
   } catch (err) {
     say(`${sentence(err.message)}.`, 12_000);
   } finally {
+    rememberOffer(offer.t);
     (device ?? meter.nobody).stopProgress();
   }
 }
