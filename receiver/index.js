@@ -1,15 +1,19 @@
-// Makes a computer without a screen, such as a Raspberry Pi, a device that files can be
-// dropped on. It accepts by itself, but only from devices on its own network.
+// Keeps a computer in the list without a page open. A Mac asks before it accepts; a computer
+// without a screen, such as a Raspberry Pi, accepts by itself. Both only take files from their own network.
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
 import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import rtc from 'node-datachannel';
 
 const SITE = process.env.WIFI_DROP_SITE ?? 'https://wifi-drop-ten.vercel.app';
-const NAME = process.env.WIFI_DROP_NAME ?? os.hostname();
-const FOLDER = process.env.WIFI_DROP_FOLDER ?? path.join(os.homedir(), 'Downloads', 'WiFi Drop');
+const MAC = process.platform === 'darwin';
+const NAME = process.env.WIFI_DROP_NAME ?? computerName();
+// macOS guards Downloads with a permission, so a Mac gets a folder of its own.
+const FOLDER = process.env.WIFI_DROP_FOLDER ?? path.join(os.homedir(), ...(MAC ? [] : ['Downloads']), 'WiFi Drop');
 const STATE = process.env.WIFI_DROP_STATE ?? path.join(os.homedir(), '.wifi-drop', 'receiver.json');
 const PUSH_SERVER = 'wss://push.services.mozilla.com/';
 const KEEP_FREE = 5e9; // bytes to leave on the disk
@@ -18,6 +22,11 @@ const REFRESH_MS = 8 * 60_000; // the server lists a receiver for about 15 minut
 const FALLBACK_MS = 60_000; // in case a push message is lost
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const log = (...args) => console.log(...args);
+
+function computerName() {
+  try { if (MAC) return execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8' }).trim() || 'Mac'; } catch { /* not set */ }
+  return os.hostname();
+}
 
 const token = () => randomBytes(16).toString('hex');
 function identity() {
@@ -42,7 +51,7 @@ async function api(op, data = {}) {
 const ecdh = createECDH('prime256v1');
 const keys = { p256dh: ecdh.generateKeys('base64url'), auth: randomBytes(16).toString('base64url') };
 let sub = null;
-const join = () => api('join', { name: NAME, kind: 'server', sub });
+const join = () => api('join', { name: NAME, kind: MAC ? 'desktop' : 'server', sub });
 
 /**
  * Waits for push messages, as a browser does, so that nothing has to be asked over and over.
@@ -78,6 +87,7 @@ function listen(vapidKey) {
 
 // --- Mailbox ---
 const waiting = new Map(); // transfer id -> function that takes the answer
+const asking = new Map(); // transfer id -> function that closes the question
 let active = 0;
 let checking = null;
 function check() {
@@ -86,12 +96,39 @@ function check() {
       do {
         for (const m of (await api('poll')).messages) {
           if (m.type === 'offer' && Date.now() - m.at < 10 * 60_000) take(m);
+          else if (m.type === 'cancel' && asking.has(m.t)) asking.get(m.t)();
           else waiting.get(m.t)?.(m);
         }
-        if (waiting.size) await sleep(500);
-      } while (waiting.size);
+        if (waiting.size || asking.size) await sleep(waiting.size ? 500 : 3000);
+      } while (waiting.size || asking.size);
     } catch (err) { log('Could not check for files:', err.message); } finally { checking = null; }
   })();
+}
+
+// No default button, so that pressing Return in another app can't accept a file.
+const QUESTION = `on run argv
+  try
+    tell current application to activate
+  end try
+  beep
+  set answer to display dialog (item 1 of argv) with title "WiFi Drop" buttons {"Decline", "Accept"} with icon note giving up after ((item 2 of argv) as integer)
+  if gave up of answer then return "Decline"
+  return button returned of answer
+end run`;
+const sizeText = (n) => (n < 1e6 ? `${Math.ceil(n / 1e3)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`);
+/** Shows Accept and Decline on this Mac. The names come from the sender, so they are passed as data, not as script. */
+function ask(offer) {
+  const more = offer.count > offer.names.length ? ` and ${offer.count - offer.names.length} more` : '';
+  const text = `${offer.name} wants to send you ${offer.count === 1 ? '1 file' : `${offer.count} files`}\n\n${offer.names.join(', ')}${more} (${sizeText(offer.size)})`;
+  const seconds = Math.max(Math.floor((offer.at + 9.5 * 60_000 - Date.now()) / 1000), 10); // the sender stops waiting after 10 minutes
+  return new Promise((resolve) => {
+    const child = execFile('osascript', ['-e', QUESTION, text, String(seconds)], (err, out) => {
+      asking.delete(offer.t);
+      if (err && !err.killed) log('Could not ask:', err.message);
+      resolve(!err && out.trim() === 'Accept');
+    });
+    asking.set(offer.t, () => child.kill());
+  });
 }
 
 async function take(offer) {
@@ -102,8 +139,13 @@ async function take(offer) {
   }
   active++;
   try {
+    if (MAC && !await ask(offer)) {
+      await api('send', { to: offer.from, message: { type: 'deny', t: offer.t } });
+      return log(`Declined ${offer.count} file(s) from ${offer.name}`);
+    }
     const saved = await receive(offer);
     log(`Received from ${offer.name}:`, saved.join(', '));
+    if (MAC) execFile('open', ['-R', path.join(FOLDER, saved[0])], () => {}); // shows it in Finder
   } catch (err) {
     log(`Not received from ${offer.name}:`, err.message);
   } finally {
@@ -222,6 +264,11 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   fs.mkdirSync(FOLDER, { recursive: true });
   for (const name of fs.readdirSync(FOLDER)) if (/^\.[0-9a-f]{32}\.part$/.test(name)) fs.rmSync(path.join(FOLDER, name)); // left by a crash
   log(`${NAME} saves files in ${FOLDER}`);
+  if (MAC) { // makes macOS ask for local network access now, not in the middle of the first file
+    const socket = dgram.createSocket('udp4');
+    socket.on('error', () => socket.close());
+    socket.send(Buffer.alloc(12), 5353, '224.0.0.251', () => socket.close());
+  }
   const stop = () => { api('away').catch(() => {}).finally(() => process.exit()); setTimeout(() => process.exit(), 3000); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

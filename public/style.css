@@ -65,8 +65,8 @@ header .pill { padding: 10px 14px; font-size: 15px; pointer-events: auto; }
 .moving #count { opacity: 0; }
 #caption { position: absolute; inset: auto 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; min-height: 58px; text-align: center; }
 #live { font-size: 15px; color: var(--sun); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#hint { font-size: 14px; }
-#nudge { min-height: 34px; padding: 4px 8px; font-size: 14px; }
+#links { display: flex; justify-content: center; gap: 20px; }
+#open-add, #nudge { min-height: 34px; padding: 4px 8px; font-size: 14px; }
 #status { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 #clear { min-height: 32px; padding: 2px 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #empty { position: absolute; inset: 24% 24px auto; text-align: center; color: var(--muted); }
@@ -90,9 +90,12 @@ dialog[open] { display: flex; flex-direction: column; animation: rise .45s cubic
 dialog::backdrop { background: #02140fa8; animation: fade .25s; }
 .grip { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 22px 20px 10px; touch-action: none; position: relative; cursor: grab; }
 .grip::before { content: ""; position: absolute; top: 9px; left: 50%; width: 42px; height: 5px; margin-left: -21px; border-radius: 3px; background: var(--line); }
+.grip .close { flex: none; white-space: nowrap; }
 .grip h2 { margin: 0; font-size: 22px; }
 .body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px calc(28px + env(safe-area-inset-bottom)); }
 .body h3 { margin: 26px 0 6px; font-size: 17px; }
+#install-go { width: 100%; min-height: 52px; margin-top: 18px; border-radius: 26px; }
+#install-command { display: block; padding: 12px 14px; border-radius: 14px; background: var(--field); font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .muted { color: var(--muted); }
 #received, #sent { list-style: none; margin: 0; padding: 0; }
 #sent li { padding: 10px 0; overflow-wrap: anywhere; }
@@ -126,8 +129,8 @@ ol { padding-left: 22px; } ol li { margin: 12px 0; }
 .link { min-height: 44px; padding: 8px 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .error { min-height: 22px; margin-top: 8px; color: var(--bad); }
 button:disabled { opacity: .6; }
-#qr { width: min(100%, 250px); margin: 18px auto; border-radius: 18px; overflow: hidden; background: #fff; }
-#qr svg { display: block; width: 100%; height: auto; }
+#qr, #add-qr { width: min(100%, 250px); margin: 18px auto; border-radius: 18px; overflow: hidden; background: #fff; }
+#qr svg, #add-qr svg { display: block; width: 100%; height: auto; }
 #copy-link { display: block; margin: 0 auto; }
 #code { font: 700 22px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--sun); }
 #members { list-style: none; margin: 0 0 18px; padding: 0; }

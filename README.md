@@ -7,10 +7,18 @@ Open it on two devices on the same Wi-Fi and they find each other. Pick files an
 ## Good to know
 
 - Files go directly between the two browsers (WebRTC) and are never stored on the server. Vercel and Redis only hold the device list, notification addresses and short-lived messages that connect the two devices.
-- Both devices should be on the same Wi-Fi. There is no relay, so a VPN or a strict network can block transfers.
+- Files only travel inside the local network, so both devices must be on the same Wi-Fi. Finding each other and Accept or Decline still need internet. A VPN, or Wi-Fi that isolates its devices, can block transfers.
 - The sender keeps the page open until the transfer finishes. On a phone, save received files before closing the app.
 - On iPhone, alerts only work when WiFi Drop is opened from the Home Screen.
 - "Same Wi-Fi" means the same internet address. A VPN or iCloud Private Relay hides a device; add it in Setup with a QR code, link or code instead. Some providers share one address between homes, so a stranger could appear nearby. They can only offer files, which you can decline.
+
+## A Mac without a page open
+
+```
+curl -fsSL https://wifi-drop-ten.vercel.app/mac.sh | bash
+```
+
+The Mac then stays in the list while it is awake, and shows Accept or Decline for each file. Files go to `~/WiFi Drop`. Run it again to update, or add `-s remove` after `bash` to remove it. It needs no password and starts at login. Its log is `~/Library/Logs/WiFi Drop.log`.
 
 ## A device without a screen
 
@@ -38,7 +46,8 @@ npm test
 | `public/app.js` | The page: cards, gestures, joining, alerts |
 | `public/net.js` | Messages and the direct connection |
 | `public/sw.js` | Shows alerts |
-| `receiver/` | Receives files on a computer without a screen |
+| `public/mac.sh` | Installs the receiver on a Mac |
+| `receiver/` | Receives files without a browser |
 | `lib/api.js` | Groups, devices and mailboxes |
 | `api/` | Vercel functions |
 

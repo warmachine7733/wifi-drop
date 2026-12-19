@@ -130,14 +130,14 @@ test('a phone that moved to its Home Screen is listed once', async () => {
   assert.deepEqual((await device(1)('hello')).devices.map((d) => d.id), [token(3)]);
 });
 
-test('a receiver stays listed between its rare check-ins', async () => {
+for (const kind of ['server', 'desktop']) test(`a ${kind} receiver stays listed between its rare check-ins`, async () => {
   const { device, state } = setup();
   const [pc, pi] = [device(1, token('c')), device(2, token('d'))];
-  await pi('join', { name: 'Pi', kind: 'server', sub: SUB });
+  await pi('join', { name: 'Pi', kind, sub: SUB });
   await pc('join', { name: 'PC' });
   const seen = async () => (await pc('hello')).devices.map((d) => [d.name, d.kind, d.awake]);
   state.now += 14 * 60_000;
-  assert.deepEqual(await seen(), [['Pi', 'server', true]]);
+  assert.deepEqual(await seen(), [['Pi', kind, true]]);
   assert.deepEqual(await pc('send', { to: token(2), message: offer }), { alerted: true });
   state.now += 2 * 60_000;
   assert.deepEqual(await seen(), []);

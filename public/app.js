@@ -338,9 +338,8 @@ function updateStatus() {
     : !devices.size ? 'Looking for devices on this Wi-Fi…'
     : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
   if ($('status').textContent !== text) $('status').textContent = text;
-  $('hint').textContent = devices.size ? `Missing one? Open ${location.host} on it.` : `Open ${location.host} on them. A VPN hides devices from each other.`;
   $('nudge').hidden = alertsOn !== false || !devices.size || deck.files.length > 0 || !!notice;
-  $('hint').hidden = offline || deck.files.length > 0 || !$('nudge').hidden; // there is room for one of them
+  $('open-add').hidden = offline || deck.files.length > 0;
 }
 function say(text, ms) {
   notice = text;
@@ -752,10 +751,54 @@ $('alerts').onclick = async () => {
 };
 $('nudge').onclick = () => (canAlert && Notification.permission === 'default' ? $('alerts') : $('open-setup')).click();
 
+// --- Staying in the list ---
+/** What this device still needs so that it can be reached while the page is closed. */
+const setupStep = () => (onApple && !installed ? 'home'
+  : onApple ? (canAlert && Notification.permission === 'default' ? 'alerts' : null)
+  : type === 'Mac' ? 'mac' : null);
+const INSTALL = {
+  home: { title: `Keep this ${type} in the list`, text: 'Add WiFi Drop to your Home Screen once. Files can then reach you while it is closed, and you choose Accept or Decline.' },
+  alerts: { title: 'One last tap', text: `Alerts let this ${type} ask you to accept files, even when it is locked.`, button: 'Turn on alerts' },
+  mac: { title: 'Keep this Mac in the list', text: 'Files can then reach you with no page open. Each one asks you to Accept or Decline.', button: 'Copy the setup command' },
+};
+function prepareInstall() {
+  const step = setupStep();
+  if (!step) return;
+  const { title, text, button } = INSTALL[step];
+  $('install-title').textContent = title;
+  $('install-text').textContent = text;
+  $('install-home').hidden = step !== 'home';
+  $('install-mac').hidden = true;
+  $('install-go').hidden = !button;
+  $('install-go').textContent = button ?? '';
+  $('install-command').textContent = `curl -fsSL ${location.origin}/mac.sh | bash`;
+  $('install-go').onclick = async () => {
+    if (step === 'alerts') { $('install').close(); $('alerts').click(); return; }
+    $('install-mac').hidden = false;
+    try { await navigator.clipboard.writeText($('install-command').textContent); $('install-go').textContent = 'Copied. Now paste it in Terminal'; } catch { $('install-go').textContent = 'Copy the command below'; }
+  };
+}
+/** Asks once for each step, when the page opens. */
+function offerInstall() {
+  const step = setupStep();
+  if (!step || localStorage['asked-' + step] || pile.length || document.querySelector('dialog[open]')) return;
+  localStorage['asked-' + step] = '1';
+  $('open-install').click();
+}
+function prepareAdd() {
+  const qr = qrcode(0, 'M');
+  qr.addData(location.origin);
+  qr.make();
+  $('add-qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 3 });
+  $('add-address').textContent = location.host;
+}
+$('mac-setup').hidden = type !== 'Mac';
+
 // --- Sheets: swipe down to close ---
-for (const name of ['inbox', 'setup']) {
+const prepare = { install: prepareInstall, add: prepareAdd };
+for (const name of ['inbox', 'setup', 'install', 'add']) {
   const sheet = $(name);
-  $('open-' + name).onclick = () => { sheet.style.transform = ''; sheet.showModal(); };
+  $('open-' + name).onclick = () => { prepare[name]?.(); $('setup').close(); sheet.style.transform = ''; sheet.showModal(); };
   const close = (from = 0) => {
     const motion = animate(sheet, [{ transform: `translateY(${from}px)` }, { transform: 'translateY(100%)' }], { duration: 260, easing: 'cubic-bezier(.4, 0, .8, .6)' });
     if (motion) motion.onfinish = () => sheet.close(); else sheet.close();
@@ -839,6 +882,7 @@ async function enter() {
   updateStatus();
   if (started) return;
   started = true;
+  offerInstall();
   // A computer stays available while its tab is open, even behind other windows. Alerts wake it without polling.
   startPolling({ offer: onOffer, cancel: onCancel, listenHidden: () => kind === 'computer' && !alertsOn });
   let searching = Date.now();

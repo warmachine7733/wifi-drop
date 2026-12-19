@@ -5,7 +5,9 @@ export const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(1
 const OFFER_MS = 10 * 60_000;
 const CHUNK = 64 * 1024;
 const READ = 1024 * 1024;
-const ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
+const ICE = { iceServers: [] }; // none on purpose: files may only take a path inside the local network
+/** Leaves out any internet address the other device reports. */
+const localOnly = ({ type, sdp }) => ({ type, sdp: sdp.split(/\r?\n/).filter((line) => !/^a=candidate:.* typ (srflx|relay)/.test(line)).join('\r\n') });
 const NO_PATH = 'the devices could not reach each other. Put both on the same Wi-Fi and turn off any VPN';
 
 export const me = JSON.parse(localStorage.me ?? 'null') ?? { id: newToken(), secret: newToken(), room: null, name: '' };
@@ -120,7 +122,7 @@ export function sendFiles(to, files, { asked, connecting, progress }) {
       connecting();
       pc = new RTCPeerConnection(ICE);
       const incoming = new Promise((resolve) => { pc.ondatachannel = (e) => resolve(e.channel); });
-      await pc.setRemoteDescription(answer.sdp);
+      await pc.setRemoteDescription(localOnly(answer.sdp));
       await tell(to, { type: 'answer', t, sdp: await describe(pc, await pc.createAnswer()) });
       const channel = await within(incoming.then(opened), 25_000, NO_PATH);
       await stream(pc, channel, files, progress);
@@ -188,7 +190,7 @@ export function receiveFiles(offer, { progress }) {
         await tell(offer.from, { type: 'accept', t: offer.t, sdp: await describe(pc, await pc.createOffer()) });
         const answer = await reply;
         if (answer?.type !== 'answer') throw new Error(`${offer.name} has closed the page. Ask for it to be sent again`);
-        await pc.setRemoteDescription(answer.sdp);
+        await pc.setRemoteDescription(localOnly(answer.sdp));
       });
       await within(opened(channel), 25_000, NO_PATH);
       const received = await files;

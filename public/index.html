@@ -26,14 +26,14 @@
   <svg id="arcs" aria-hidden="true"></svg>
   <div id="devices"></div>
   <button id="deck"></button>
-  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><p id="hint" class="muted" hidden></p><button id="nudge" class="link" hidden>Get alerts when this page is closed</button><button id="clear" hidden>Clear</button></div>
+  <div id="caption"><p id="live" hidden></p><p id="status" role="status"></p><div id="links"><button id="open-add" class="link" hidden>Add an iPhone or Mac</button><button id="nudge" class="link" hidden>Turn on alerts</button></div><button id="clear" hidden>Clear</button></div>
   <input id="files" type="file" multiple hidden>
 </main>
 
 <section id="welcome" hidden>
   <form id="welcome-join">
     <h1>Join this group of devices</h1>
-    <p>They will see this device even when it is on another network. You choose which files to accept.</p>
+    <p>They will remember this device. You choose which files to accept.</p>
     <label for="join-name">This device's name</label>
     <input id="join-name" maxlength="40" autocomplete="off" required>
     <button class="pill main" id="join">Join</button>
@@ -46,6 +46,36 @@
   <div id="pile"></div>
   <div class="actions"><button id="later" class="pill"></button><button id="save" class="pill main"></button></div>
 </section>
+
+<dialog id="install" aria-labelledby="install-title">
+  <div class="grip"><h2 id="install-title"></h2><button class="pill close">Not now</button></div>
+  <div class="body">
+    <p id="install-text"></p>
+    <ol id="install-home" hidden>
+      <li>Tap <b>Share</b> in Safari.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>WiFi Drop</b> from your Home Screen and tap <b>Turn on alerts</b>.</li>
+    </ol>
+    <button id="install-go" class="pill main"></button>
+    <div id="install-mac" hidden>
+      <ol>
+        <li>Open <b>Terminal</b>: press <b>⌘ Space</b>, type Terminal and press Return.</li>
+        <li>Press <b>⌘ V</b>, then Return.</li>
+      </ol>
+      <code id="install-command"></code>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="add" aria-label="Add an iPhone or Mac">
+  <div class="grip"><h2>Add an iPhone or Mac</h2><button class="pill close">Done</button></div>
+  <div class="body">
+    <p><b>iPhone or iPad:</b> scan this with the camera.</p>
+    <div id="add-qr"></div>
+    <p><b>Mac:</b> open <b id="add-address"></b> in a browser.</p>
+    <p class="muted">Each one shows how to stay in this list. You only do it once. Both must be on this Wi-Fi, with any VPN off.</p>
+  </div>
+</dialog>
 
 <dialog id="inbox" aria-label="Transfers">
   <div class="grip"><h2>Transfers</h2><button class="pill close">Done</button></div>
@@ -75,12 +105,17 @@
       <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
       <li>Open <b>WiFi Drop</b> from your Home Screen and turn on alerts here.</li>
     </ol>
+    <div id="mac-setup" hidden>
+      <h3>Without a page open</h3>
+      <p>This Mac can stay in the list all the time and ask you to accept each file.</p>
+      <button id="open-install" class="pill">Set up this Mac</button>
+    </div>
     <h3>Remembered devices</h3>
     <p class="muted">Devices on this Wi-Fi appear by themselves while WiFi Drop is open on them. They are remembered after the first accepted file.</p>
     <ul id="members"></ul>
     <button id="leave" class="pill">Forget all devices</button>
     <details id="manual">
-      <summary>Add a device on another network or VPN</summary>
+      <summary>A device on this Wi-Fi is not showing up</summary>
       <p>Scan this with its camera, or send it the link.</p>
       <div id="qr"></div>
       <button id="copy-link" class="pill">Copy link</button>
