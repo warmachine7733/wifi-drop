@@ -6,6 +6,7 @@ export function memoryRedis() {
     HGETALL: (key) => [...(data.get(key) ?? [])].flat(),
     HGET: (key, field) => data.get(key)?.get(field) ?? null,
     HSET: (key, field, value) => { get(key, new Map()).set(field, String(value)); return 1; },
+    DEL: (...keys) => keys.filter((key) => data.delete(key)).length,
     HDEL: (key, ...fields) => fields.filter((field) => data.get(key)?.delete(field)).length,
     HEXISTS: (key, field) => Number(data.get(key)?.has(field) ?? false),
     HLEN: (key) => data.get(key)?.size ?? 0,

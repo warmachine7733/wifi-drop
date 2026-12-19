@@ -949,13 +949,13 @@ $('use-code').onsubmit = async (e) => {
   } catch (err) { $('code-error').textContent = err.message; }
 };
 /** Starts over as a new device that remembers nobody. */
-function leaveGroup() {
+async function leaveGroup() {
+  await api('leave').catch(() => {}); // or the old identity would stay in everyone's list for a while
   saveMe({ room: newToken(), id: newToken(), secret: newToken(), trusted: [], ask: [] });
   location.replace('/');
 }
 $('leave').onclick = async () => {
   if (!confirm('Forget all remembered devices?')) return;
-  for (const { info } of devices.values()) if (!info.near) await api('forget', { target: info.id }).catch(() => {});
   leaveGroup();
 };
 $('name').onchange = () => { saveMe({ name: $('name').value.trim() || guess }); $('name').value = me.name; register().catch(() => {}); };
@@ -964,7 +964,17 @@ $('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
 let started = false;
 /** Registers this device, then keeps the list and the mailbox up to date. */
 async function enter() {
-  const list = await register();
+  let list = await register();
+  const code = localStorage.pairing;
+  if (code) {
+    try {
+      await api('pair', { code: code.slice(0, 32), target: code.slice(32) });
+      localStorage.removeItem('pairing');
+      list = (await api('hello')).devices;
+    } catch (err) {
+      if (err.status === 404) { localStorage.removeItem('pairing'); say(err.message, 10_000); }
+    }
+  }
   history.replaceState(null, '', '/');
   $('name').value = me.name;
   offline = false;
@@ -1026,7 +1036,7 @@ if (scanned) {
   const code = room + id;
   if (id !== me.id && localStorage.paired !== code) { // a Home Screen app opens with the same code every time
     localStorage.paired = code;
-    saveMe({ room, name: me.name || guess });
+    localStorage.pairing = code; // done once this device is registered
     setTrust(id, true);
   }
 }

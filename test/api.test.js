@@ -166,3 +166,32 @@ test('a phone that was added to the Home Screen again is listed once, and other 
   }
   assert.deepEqual((await pc('hello')).devices.map((d) => d.id).sort(), [token(3), token(4)]);
 });
+
+test('starting over leaves no copy behind, and a closed phone is soon gone', async () => {
+  const { device, state } = setup();
+  const [pc, phone] = [device(1, token('c')), device(2, token('d'))];
+  const seen = async () => (await pc('hello')).devices.map((d) => d.id);
+  await pc('join', { name: 'PC' });
+  await phone('join', { name: 'iPhone', kind: 'phone' });
+  assert.deepEqual(await seen(), [token(2)]);
+  await phone('leave');
+  await device(3, token('e'))('join', { name: 'iPhone', kind: 'phone' });
+  assert.deepEqual(await seen(), [token(3)]);
+  await fails(phone('hello'), 410);
+  state.now += 50_000;
+  assert.deepEqual(await seen(), []);
+});
+
+test('scanning a code links two devices, and either can start over without resetting the other', async () => {
+  const { device } = setup();
+  const [pc, phone] = [device(1, token('c')), device(2, token('d'), '9.9.9.9')];
+  await pc('join', { name: 'PC' });
+  await phone('join', { name: 'iPhone', kind: 'phone' });
+  await fails(phone('pair', { target: token(1), code: token('f') }), 404);
+  assert.deepEqual((await pc('hello')).devices, []);
+  await phone('pair', { target: token(1), code: token('c') });
+  assert.deepEqual((await pc('hello')).devices.map((d) => [d.id, d.near]), [[token(2), false]]);
+  assert.deepEqual((await phone('hello')).devices.map((d) => [d.id, d.near]), [[token(1), false]]);
+  await phone('leave');
+  assert.deepEqual((await pc('hello')).devices, []);
+});
