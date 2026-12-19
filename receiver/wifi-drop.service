@@ -1,0 +1,13 @@
+[Unit]
+Description=WiFi Drop receiver
+
+[Service]
+WorkingDirectory=%h/wifi-drop/receiver
+ExecStart=/usr/bin/env node index.js
+Restart=always
+RestartSec=10
+MemoryMax=512M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

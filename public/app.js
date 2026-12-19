@@ -6,10 +6,12 @@ const el = (tag, props) => Object.assign(document.createElement(tag), props);
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
 const ua = navigator.userAgent;
-const guess = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+const type = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
   : /Mac/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPad' : 'Mac') : /Windows/.test(ua) ? 'Windows PC' : 'Computer';
-const kind = /phone/i.test(guess) ? 'phone' : /iPad|tablet/.test(guess) ? 'tablet' : 'computer';
-const onApple = /iPhone|iPad/.test(guess);
+const kind = /phone/i.test(type) ? 'phone' : /iPad|tablet/.test(type) ? 'tablet' : 'computer';
+const onApple = /iPhone|iPad/.test(type);
+const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+const guess = kind === 'computer' && browser ? `${type} (${browser})` : type; // two browsers on one computer are two devices
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const extension = (name) => (/\.([^.]{1,5})$/.exec(name)?.[1] ?? 'file').toUpperCase();
@@ -21,6 +23,7 @@ const icon = (paths) => `<svg class="glyph" viewBox="0 0 24 24" fill="none" stro
 const ICONS = {
   phone: icon('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
   tablet: icon('<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  server: icon('<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
   computer: icon('<rect x="4" y="4.5" width="16" height="11" rx="2"/><path d="M2 19h20"/>'),
 };
 
@@ -318,6 +321,16 @@ async function refresh() {
   updateStatus();
 }
 
+$('scan').onclick = async () => {
+  $('scan').disabled = true;
+  say('Scanning this Wi-Fi…', 10_000);
+  for (const delay of [0, 300, 600]) wave(home.x, home.y, home.reach * 1.2, { duration: 1500, delay });
+  await Promise.all([refresh(), new Promise((resolve) => { setTimeout(resolve, 1400); })]);
+  $('scan').disabled = false;
+  const here = [...devices.values()].filter(({ info }) => info.awake).length;
+  say(offline ? 'No internet connection.' : here ? `${here === 1 ? '1 device is' : `${here} devices are`} ready` : 'No other device has WiFi Drop open', 5000);
+};
+
 let notice = '';
 let noticeTimer;
 function updateStatus() {
@@ -325,9 +338,9 @@ function updateStatus() {
     : !devices.size ? 'Looking for devices on this Wi-Fi…'
     : deck.files.length ? 'Flick them at a device' : 'Pick something to send');
   if ($('status').textContent !== text) $('status').textContent = text;
-  $('hint').textContent = `Open ${location.host} on them. A VPN hides devices from each other.`;
-  $('hint').hidden = offline || devices.size > 0 || deck.files.length > 0;
+  $('hint').textContent = devices.size ? `Missing one? Open ${location.host} on it.` : `Open ${location.host} on them. A VPN hides devices from each other.`;
   $('nudge').hidden = alertsOn !== false || !devices.size || deck.files.length > 0 || !!notice;
+  $('hint').hidden = offline || deck.files.length > 0 || !$('nudge').hidden; // there is room for one of them
 }
 function say(text, ms) {
   notice = text;
@@ -849,6 +862,7 @@ async function enter() {
 }
 function start() {
   if (!me.room) saveMe({ room: newToken(), name: guess });
+  if (me.name === type) saveMe({ name: guess });
   enter().catch((err) => {
     if (err.status === 410) return leaveGroup();
     offline = true;

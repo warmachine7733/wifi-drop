@@ -12,6 +12,19 @@ Open it on two devices on the same Wi-Fi and they find each other. Pick files an
 - On iPhone, alerts only work when WiFi Drop is opened from the Home Screen.
 - "Same Wi-Fi" means the same internet address. A VPN or iCloud Private Relay hides a device; add it in Setup with a QR code, link or code instead. Some providers share one address between homes, so a stranger could appear nearby. They can only offer files, which you can decline.
 
+## A device without a screen
+
+`receiver/` makes a Raspberry Pi or other always-on Linux computer appear in the list. It saves files in `~/Downloads/WiFi Drop` and accepts by itself, but only from devices on its own network.
+
+```
+git clone https://github.com/warmachine7733/wifi-drop ~/wifi-drop
+cd ~/wifi-drop/receiver && npm ci
+mkdir -p ~/.config/systemd/user && cp wifi-drop.service ~/.config/systemd/user/
+systemctl --user enable --now wifi-drop && loginctl enable-linger
+```
+
+To update it: `git pull`, `npm ci`, then `systemctl --user restart wifi-drop`.
+
 ## Develop
 
 ```
@@ -25,6 +38,7 @@ npm test
 | `public/app.js` | The page: cards, gestures, joining, alerts |
 | `public/net.js` | Messages and the direct connection |
 | `public/sw.js` | Shows alerts |
+| `receiver/` | Receives files on a computer without a screen |
 | `lib/api.js` | Groups, devices and mailboxes |
 | `api/` | Vercel functions |
 
