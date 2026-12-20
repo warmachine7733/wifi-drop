@@ -835,6 +835,23 @@ const worker = 'serviceWorker' in navigator ? navigator.serviceWorker.register('
 const config = api('config').catch(() => ({}));
 navigator.serviceWorker?.addEventListener('message', check);
 
+/**
+ * A mark that browsers on one computer share, so that it is not listed on itself. Only a hash leaves the page.
+ * Two phones of one model would look the same, so phones have none.
+ */
+const machine = (async () => {
+  if (kind !== 'computer') return null;
+  let graphics = '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    graphics = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { /* no graphics: the rest has to do */ }
+  const text = [type, navigator.hardwareConcurrency, navigator.maxTouchPoints, graphics].join('|');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+})().catch(() => null);
+
 /** This device's notification address, if the person allowed alerts. */
 async function subscription() {
   if (!canAlert || Notification.permission !== 'granted') return null;
@@ -850,7 +867,7 @@ async function subscription() {
   }
 }
 async function register() {
-  const { devices: list, alerts } = await api('join', { name: me.name, kind, sub: await subscription() });
+  const { devices: list, alerts } = await api('join', { name: me.name, kind, system: type, machine: await machine, sub: await subscription() });
   alertsOn = alerts;
   $('alerts-home').hidden = canAlert || !onApple;
   $('alerts-text').textContent = alerts ? 'On. This device is alerted even when WiFi Drop is closed.'

@@ -195,3 +195,18 @@ test('scanning a code links two devices, and either can start over without reset
   await phone('leave');
   assert.deepEqual((await pc('hello')).devices, []);
 });
+
+test('a computer is not listed on itself, but another one like it is', async () => {
+  const { device } = setup();
+  const [chrome, edge, old, other, phone] = [1, 2, 3, 4, 5].map((n) => device(n, token(`a${n}`)));
+  const join = (d, name, machine, kind = 'computer') => d('join', { name, kind, system: 'Windows PC', machine });
+  await join(chrome, 'Windows PC (Chrome)', token('7'));
+  await join(edge, 'My PC', token('7'));
+  await old('join', { name: 'Windows PC', kind: 'computer' });
+  await join(other, 'Windows PC (Chrome)', token('8'));
+  await join(phone, 'iPhone', undefined, 'phone');
+  const seen = async (d) => (await d('hello')).devices.map((x) => x.id).sort();
+  assert.deepEqual(await seen(chrome), [token(4), token(5)]);
+  assert.deepEqual(await seen(edge), [token(4), token(5)]);
+  assert.deepEqual(await seen(phone), [token(1), token(2), token(3), token(4)]);
+});
