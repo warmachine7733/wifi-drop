@@ -751,16 +751,23 @@ const shelf = (mode, work) => new Promise((resolve, reject) => {
 const unshelve = (t) => shelf('readwrite', (s) => s.delete(t)).catch(() => {});
 async function restoreShelf() {
   if (kind === 'computer') return;
-  for (const { t, files, from, at } of await shelf('readonly', (s) => s.getAll()).catch(() => [])) {
-    if (Date.now() - at > 24 * 3600_000) unshelve(t); else keep(files, from, t);
+  for (const { t, files, from, at, later } of await shelf('readonly', (s) => s.getAll()).catch(() => [])) {
+    if (Date.now() - at > 24 * 3600_000) unshelve(t); else keep(files, from, t, later);
   }
 }
 
 const canShare = (files) => kind !== 'computer' && !!navigator.canShare?.({ files });
-/** Phones: opens the share sheet, which has "Save Image". Computers: downloads. */
+/** Phones: opens the share sheet, which has "Save to Files" and "Save Image". Computers, and phones where that fails: downloads. */
 async function save(files) {
   if (canShare(files)) {
-    try { await navigator.share({ files }); return true; } catch { return false; } // closed, or not allowed right now
+    say('Choose Save to Files, or Save Image for Photos', 8000);
+    try { await navigator.share({ files }); return true; } catch (err) {
+      if (['AbortError', 'InvalidStateError'].includes(err.name)) { // closed without choosing, or already open
+        say('Not saved yet. It is still under Transfers.', 8000);
+        return false;
+      }
+      say('Downloading to Files instead…', 8000);
+    }
   }
   for (const file of files) {
     const href = URL.createObjectURL(file);
@@ -770,7 +777,7 @@ async function save(files) {
   }
   return true;
 }
-function keep(files, from, t) {
+function keep(files, from, t, later = false) {
   const line = el('li');
   const label = el('div', { textContent: files.length === 1 ? files[0].name : `${files[0].name} and ${files.length - 1} more` });
   const state = el('small', { textContent: `From ${from}` });
@@ -786,6 +793,7 @@ function keep(files, from, t) {
     say(`${count(files.length)} from ${from} saved to Downloads`, 8000);
     return;
   }
+  if (later) return; // the person said "Not now"; it waits under Transfers
   const picture = files.find((f) => f.type.startsWith('image/'));
   let art = files.length === 1 ? extension(files[0].name) : String(files.length);
   if (picture) {
@@ -794,8 +802,8 @@ function keep(files, from, t) {
   }
   dropCard({
     art, title: files.length === 1 ? files[0].name : count(files.length),
-    detail: `From ${from} · ${sizeText(files.reduce((n, f) => n + f.size, 0))}`,
-    yes: 'Save', no: 'Not now', onYes: run, onNo() { unshelve(t); },
+    detail: `From ${from} · ${sizeText(files.reduce((n, f) => n + f.size, 0))} · Not in Files or Photos until you save it`,
+    yes: 'Save', no: 'Not now', onYes: run, onNo() { shelf('readwrite', (s) => s.put({ t, files, from, at: Date.now(), later: true }, t)).catch(() => {}); say('Not saved yet. It is still under Transfers.', 8000); },
   });
 }
 
