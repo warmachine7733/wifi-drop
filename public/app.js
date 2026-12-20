@@ -273,14 +273,15 @@ const meter = {
       parts.push(`${(speed / 1e6).toFixed(1)} MB/s`, seconds < 60 ? `${seconds} s left` : `${Math.ceil(seconds / 60)} min left`);
     }
     $('live').textContent = parts.join(' · ');
-    $('live').hidden = false;
+    $('live').hidden = $('bar').hidden = false;
+    $('bar').value = sum('total') ? sum('moved') / sum('total') : 1;
   },
   stop(device) {
     this.active.delete(device);
     if (this.active.size) return;
     this.samples = [];
     this.drawn = 0;
-    $('live').hidden = true;
+    $('live').hidden = $('bar').hidden = true;
   },
 };
 
@@ -689,23 +690,36 @@ function onCancel(t) {
 async function accept(offer) {
   // If the app is closed before everything has arrived, it starts again when it is opened.
   rememberOffer(offer.t, kind === 'computer' ? null : { ...offer, at: Date.now(), accepted: true });
-  const rest = stayAwake(offer.from && offer.name); // first, while this still counts as the person's tap
+  let lingering;
+  const rest = stayAwake(offer.name); // first, while this still counts as the person's tap
   const device = devices.get(offer.from);
   say(`Connecting to ${offer.name}…`, 90_000);
+  let shown = -1;
   try {
     const files = await receiveFiles(offer, {
       resumes: kind !== 'computer',
       resuming() { say(`Carrying on with ${offer.name}…`, 90_000); },
-      progress(moved) { say(`Receiving from ${offer.name}. ${kind === 'computer' ? 'Keep this page open' : 'Do not close the app'}.`, 5000); (device ?? meter.nobody).progress(moved, offer.size, `From ${offer.name}`); },
+      progress(moved) {
+        const percent = offer.size ? Math.floor((moved / offer.size) * 100) : 100;
+        if (kind !== 'computer' && percent !== shown) lockScreen(`Receiving ${shown = percent}%`, offer.name, percent / 100);
+        say(kind === 'computer' ? `Receiving from ${offer.name}. Keep this page open.` : 'You can lock the phone, but keep the app open', 5000); (device ?? meter.nobody).progress(moved, offer.size, kind === 'computer' ? `From ${offer.name}` : 'Receiving');
+      },
     });
     say(`${count(files.length)} from ${offer.name}`, 5000);
     if (kind !== 'computer') await shelf('readwrite', (s) => s.put({ t: offer.t, files, from: offer.name, at: Date.now() }, offer.t)).catch((err) => console.warn('Not kept:', err));
-    if (document.hidden && canAlert && Notification.permission === 'granted') (await worker)?.showNotification(`${count(files.length)} from ${offer.name} arrived`, { body: 'Tap to save', tag: offer.t, icon: '/icon-192.png' }).catch(() => {});
+    if (kind !== 'computer' && document.hidden) {
+      lockScreen('Received. Open WiFi Drop to save', offer.name, 1);
+      if (canAlert && Notification.permission === 'granted') {
+        const what = files.length === 1 ? files[0].name : count(files.length);
+        await (await worker)?.showNotification(`${what} has arrived`, { body: 'Tap to save it', tag: offer.t, icon: '/icon-192.png', badge: '/icon-192.png' }).catch((err) => console.warn('No notification:', err));
+      }
+      lingering = new Promise((resolve) => { setTimeout(resolve, 4000); }); // the phone may freeze this page once the sound stops
+    }
     keep(files, offer.name, offer.t);
   } catch (err) {
     say(`${sentence(err.message)}.`, 12_000);
   } finally {
-    rest();
+    if (lingering) lingering.then(rest); else rest();
     rememberOffer(offer.t);
     (device ?? meter.nobody).stopProgress();
   }
@@ -714,6 +728,13 @@ async function accept(offer) {
 meter.nobody = { progress(...args) { meter.report(meter.nobody, args[2], args[0], args[1]); }, stopProgress() { meter.stop(meter.nobody); } };
 
 // --- Receiving while a phone is locked ---
+/** What the lock screen shows in place of a song. */
+function lockScreen(title, from, part = 0) {
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title, artist: `From ${from}`, album: 'WiFi Drop', artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+    navigator.mediaSession.setPositionState({ duration: 100, position: Math.min(part * 100, 100), playbackRate: .001 });
+  } catch { /* not supported: there is only the notification at the end */ }
+}
 /** Plays a sound nobody can hear, as a phone lets a locked page run only while it plays audio. Returns a way to stop. */
 let quietUsers = 0;
 function stayAwake(from) {
@@ -721,7 +742,7 @@ function stayAwake(from) {
   quietUsers++;
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
   $('quiet').play().catch((err) => console.warn('This stops when the phone is locked:', err.message));
-  if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Receiving files', artist: from, album: 'WiFi Drop' });
+  lockScreen('Receiving files', from);
   return () => {
     if (--quietUsers) return;
     $('quiet').pause();
